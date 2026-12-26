@@ -4,4 +4,4 @@ Keep discussion respectful and focused on the work. Describe the behavior you ob
 
 The maintainers of this fork handle moderation here. They may remove material that exposes personal data, stop abusive discussions or restrict participation in response to harassment.
 
-See [Contributing](CONTRIBUTING.md) for reporting and testing guidance.
+See [Contributing](../CONTRIBUTING.md) for reporting and testing guidance.
