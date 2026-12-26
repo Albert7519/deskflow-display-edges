@@ -394,7 +394,7 @@ bool Config::hasLockToComputerAction() const
 
 bool Config::operator==(const Config &x) const
 {
-  if (m_deskflowAddress != x.m_deskflowAddress) {
+  if (m_useDisplayEdges != x.m_useDisplayEdges || m_deskflowAddress != x.m_deskflowAddress) {
     return false;
   }
   if (m_map.size() != x.m_map.size()) {
@@ -485,7 +485,9 @@ std::string Config::formatInterval(const Interval &x)
   if (x.first == 0.0f && x.second == 1.0f) {
     return "";
   }
-  return deskflow::string::sprintf("(%d,%d)", (int)(x.first * 100.0f + 0.5f), (int)(x.second * 100.0f + 0.5f));
+  // Integer rounding can move a link past a physical seam on large desktops.
+  const auto percent = [](float value) { return QString::number(value * 100.0, 'g', 9).toStdString(); };
+  return "(" + percent(x.first) + "," + percent(x.second) + ")";
 }
 
 void Config::readSection(ConfigReadContext &s)
@@ -570,7 +572,16 @@ void Config::readSectionOptions(ConfigReadContext &s)
   while (s.readLine(line)) {
     if (line == "end") {
       return;
-    } else if (const auto l = QString::fromStdString(line).simplified();
+    }
+    const auto option = QString::fromStdString(line).split('=');
+    if (option.front().trimmed() == QStringLiteral("useDisplayEdges")) {
+      const auto value = option.back().trimmed();
+      if (option.size() != 2 || (value != QStringLiteral("true") && value != QStringLiteral("false")))
+        throw ServerConfigReadException(s, "useDisplayEdges expects true or false");
+      m_useDisplayEdges = value == QStringLiteral("true");
+      continue;
+    }
+    if (const auto l = QString::fromStdString(line).simplified();
                !l.startsWith(QStringLiteral("keystroke")) && !l.startsWith(QStringLiteral("mousepress"))) {
       continue;
     }
@@ -1270,6 +1281,9 @@ std::ostream &operator<<(std::ostream &s, const Config &config)
 
   // options section
   s << "section: options" << std::endl;
+
+  if (config.m_useDisplayEdges)
+    s << "\tuseDisplayEdges = true\n";
 
   if (config.m_deskflowAddress.isValid()) {
     s << "\taddress = " << config.m_deskflowAddress.getHostname().c_str() << std::endl;

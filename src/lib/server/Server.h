@@ -16,6 +16,7 @@
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
+#include "server/DisplayEdges.h"
 
 #include <climits>
 #include <map>
@@ -374,6 +375,7 @@ private:
   // Order suggested by clang
 
   // the Primary Computer Client
+  deskflow::server::DisplayEdges m_displayEdges;
   PrimaryClient *m_primaryClient = nullptr;
 
   // the client with focus

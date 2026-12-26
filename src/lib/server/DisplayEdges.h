@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
+#pragma once
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace deskflow::server {
+
+// Half-open intervals in the same logical coordinates as the primary cursor.
+struct Span
+{
+  int32_t begin;
+  int32_t end;
+
+  bool contains(int32_t p) const { return begin <= p && p < end; }
+};
+
+struct Display
+{
+  Span x;
+  Span y;
+};
+
+// The two extreme displays intersected by a horizontal or vertical scanline.
+// Keeping both intervals also lets us clamp large return deltas to a real display.
+struct Edges
+{
+  Span low;
+  Span high;
+
+  // Translate only pixels inside an exposed jump zone to the outer box.
+  int32_t project(int32_t p, Span box, int32_t zone) const
+  {
+    if (p < low.begin + zone)
+      return box.begin + (p - low.begin);
+    if (p >= high.end - zone)
+      return box.end + (p - high.end);
+    return p;
+  }
+
+  int32_t enterLow(int32_t offset, int32_t inset) const
+  {
+    return low.begin + std::clamp(offset, std::min(inset, low.end - low.begin - 1), low.end - low.begin - 1);
+  }
+
+  int32_t enterHigh(int32_t offset, int32_t inset) const
+  {
+    return high.end - 1 - std::clamp(offset, std::min(inset, high.end - high.begin - 1), high.end - high.begin - 1);
+  }
+};
+
+class DisplayEdges
+{
+public:
+  std::vector<Display> displays;
+
+  std::optional<Edges> row(int32_t y) const { return scan(y, &Display::y, &Display::x); }
+  std::optional<Edges> column(int32_t x) const { return scan(x, &Display::x, &Display::y); }
+
+private:
+  std::optional<Edges> scan(int32_t p, Span Display::*cross, Span Display::*along) const
+  {
+    std::optional<Edges> result;
+    for (const auto &display : displays) {
+      const auto span = display.*along;
+      if (!(display.*cross).contains(p) || span.begin >= span.end)
+        continue;
+      if (!result) {
+        result = Edges{span, span};
+        continue;
+      }
+      if (span.begin < result->low.begin)
+        result->low = span;
+      if (span.end > result->high.end)
+        result->high = span;
+    }
+    return result;
+  }
+};
+
+DisplayEdges primaryDisplayEdges();
+
+} // namespace deskflow::server

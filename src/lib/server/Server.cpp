@@ -213,6 +213,8 @@ bool Server::setConfig(const ServerConfig &config)
   // configuration.
   closeClients(config);
 
+  // Cache geometry outside the high-frequency input path.
+  m_displayEdges = config.useDisplayEdges() ? primaryDisplayEdges() : DisplayEdges{};
   // cut over
   processOptions();
 
@@ -732,6 +734,24 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
   // move inwards because that side can't provoke a jump.
   avoidJumpZone(dst, srcSide, x, y);
 
+  // Keep the mapped tangential coordinate. Translate the perpendicular
+  // overshoot from the virtual bounding box onto the visible display.
+  if (dst == m_primaryClient && !m_displayEdges.displays.empty()) {
+    using enum Direction;
+    const auto inset = getJumpZoneSize(dst);
+    if (srcSide == Left || srcSide == Right) {
+      const auto row = m_displayEdges.row(y);
+      if (!row)
+        return nullptr;
+      x = srcSide == Left ? row->enterHigh(dx + dw - 1 - x, inset) : row->enterLow(x - dx, inset);
+    } else {
+      const auto column = m_displayEdges.column(x);
+      if (!column)
+        return nullptr;
+      y = srcSide == Top ? column->enterHigh(dy + dh - 1 - y, inset) : column->enterLow(y - dy, inset);
+    }
+  }
+
   return dst;
 }
 
@@ -1153,6 +1173,8 @@ void Server::handleShapeChanged(BaseClientProxy *client)
 
   // handle resolution change to primary computer
   if (client == m_primaryClient) {
+    if (m_config->useDisplayEdges())
+      m_displayEdges = primaryDisplayEdges();
     if (client == m_active) {
       onMouseMovePrimary(m_x, m_y);
     } else {
@@ -1660,17 +1682,29 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
   auto dirv = NoDirection;
   int32_t xh = x;
   int32_t yv = y;
-  if (x < ax + zoneSize) {
+  // Project only the crossing axis. The existing link fractions still
+  // refer to the entire desktop, and shared local seams stay in macOS.
+  if (!m_displayEdges.displays.empty()) {
+    const auto row = m_displayEdges.row(y);
+    const auto column = m_displayEdges.column(x);
+    if (!row || !column) {
+      noSwitch(x, y);
+      return false;
+    }
+    xh = row->project(x, {ax, ax + aw}, zoneSize);
+    yv = column->project(y, {ay, ay + ah}, zoneSize);
+  }
+  if (xh < ax + zoneSize) {
     xh -= zoneSize;
     dirh = Left;
-  } else if (x >= ax + aw - zoneSize) {
+  } else if (xh >= ax + aw - zoneSize) {
     xh += zoneSize;
     dirh = Right;
   }
-  if (y < ay + zoneSize) {
+  if (yv < ay + zoneSize) {
     yv -= zoneSize;
     dirv = Top;
-  } else if (y >= ay + ah - zoneSize) {
+  } else if (yv >= ay + ah - zoneSize) {
     yv += zoneSize;
     dirv = Bottom;
   }

@@ -1,3 +1,9 @@
+# Deskflow Display Edges
+
+Experimental macOS server branch based on Deskflow 1.27.0. [Build, configure and test the L-shaped layout](../docs/DisplayEdges.md). The feature is opt-in. The upstream project and its download links are described below.
+
+---
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/deskflow/deskflow-artwork/blob/main/logo/deskflow-logo-dark-200px.png?raw=true">
   <source media="(prefers-color-scheme: light)" srcset="https://github.com/deskflow/deskflow-artwork/blob/main/logo/deskflow-logo-light-200px.png?raw=true">

@@ -358,7 +358,11 @@ public:
   */
   bool hasLockToComputerAction() const;
 
+  //! Enable switching at the exposed silhouette of local displays.
+  bool useDisplayEdges() const { return m_useDisplayEdges; }
+
   //! Compare configurations
+
   bool operator==(const Config &) const;
 
   //! Read configuration
@@ -415,6 +419,7 @@ private:
   NetworkAddress m_deskflowAddress;
   ScreenOptions m_globalOptions;
   InputFilter m_inputFilter;
+  bool m_useDisplayEdges = false;
   bool m_hasLockToComputerAction = false;
   IEventQueue *m_events;
 };
