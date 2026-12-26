@@ -1,4 +1,4 @@
-# Deskflow Edges • macOS preview 0.2
+# Deskflow Edges • macOS preview 0.2.1
 
 This private development branch is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
 It addresses the two-computer corner layout in [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
@@ -27,6 +27,8 @@ The macOS server uses the existing Deskflow protocol. No helper runs alongside t
 The core snapshots Core Graphics bounds in logical points at startup and after screen changes. It derives a vacant rectangle from the selected corner and builds two pairs of links in memory. Both the diagram and the router use the same geometry. The grid and external text files stay intact. Automatic routing takes precedence only for a host with exactly one configured peer.
 
 A rightward crossing uses the rightmost display on the pointer's row. An upward crossing uses the topmost display in its column. Projecting just the crossing axis preserves positions along the shared edge. On return, the server maps the pointer onto the corresponding physical display with an inset. This avoids landing in empty space.
+
+At the inner corner a sideways move along a shared local row stays local. If a diagonal move crosses two client edges in one event, the server chooses the connected side with the larger movement component. Ties favor the horizontal direction. The return stays on the last visible point along the chosen edge.
 
 If no corner is available, a single built-in display uses its top or bottom edge. An external display uses its left or right edge. The two paths return when the layout permits. Clients with multiple displays still report a single rectangle. Enclosed holes, disjoint desktops, interleaved clients and arbitrary per-monitor grids are outside this preview. Display percentages refer to logical coordinates, not physical inches.
 
@@ -66,6 +68,13 @@ tools/package-display-edges.sh build local-preview
 ```
 
 Run OSXKeyStateTests separately on a dedicated desktop. It generates real key events. The macOS app uses a local ad-hoc signature. Rebuilding can require renewed permission. Its default profile lives under `~/Library/Application Support/Deskflow Edges`. Never commit private configurations or TLS material. A public binary needs dependency license review and signing/notarization.
+
+To check a packaged update while the current server keeps running, launch the candidate through macOS. This command reports the candidate’s Accessibility status without prompting, starting a server or changing permissions.
+
+```sh
+open -n -W --stdout "$PWD/access-check.log" "local-preview/Deskflow Edges.app" --args --check-accessibility
+cat access-check.log
+```
 
 ## Hardware checks before release
 

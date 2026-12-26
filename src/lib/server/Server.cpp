@@ -11,7 +11,6 @@
 #include "base/IEventQueue.h"
 #include "base/Log.h"
 #include "deskflow/AppUtil.h"
-#include "deskflow/Computer.h"
 #include "deskflow/DeskflowException.h"
 #include "deskflow/IPlatformComputer.h"
 #include "deskflow/OptionTypes.h"
@@ -40,18 +39,16 @@ using namespace deskflow::server;
 // Server
 //
 
-Server::Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Computer *computer, IEventQueue *events)
+Server::Server(ServerConfig &config, PrimaryClient *primaryClient, IEventQueue *events)
     : m_primaryClient(primaryClient),
       m_active(primaryClient),
       m_config(&config),
       m_inputFilter(config.getInputFilter()),
-      m_computer(computer),
       m_events(events)
 {
   // must have a primary client and it must have a canonical name
   assert(m_primaryClient != nullptr);
   assert(config.isComputer(primaryClient->getName()));
-  assert(m_computer != nullptr);
 
   std::string primaryName = getName(primaryClient);
 
@@ -1226,6 +1223,11 @@ void Server::handleShapeChanged(BaseClientProxy *client)
     refreshDisplayEdges();
     m_primaryClient->reconfigure(getActivePrimarySides());
     if (client == m_active) {
+      // Repositioning a display can put a stationary cursor on a new link.
+      if (m_cornerLinks) {
+        m_xDelta = m_yDelta = m_xDelta2 = m_yDelta2 = 0;
+        return;
+      }
       onMouseMovePrimary(m_x, m_y);
     } else {
       onMouseMoveSecondary(0, 0);
@@ -1330,7 +1332,7 @@ void Server::handleButtonUpEvent(const Event &event)
 void Server::handleMotionPrimaryEvent(const Event &event)
 {
   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
-  onMouseMovePrimary(info->m_x, info->m_y);
+  onMouseMovePrimary(info->m_x, info->m_y, info->m_dx, info->m_dy);
 }
 
 void Server::handleMotionSecondaryEvent(const Event &event)
@@ -1680,7 +1682,7 @@ void Server::onMouseUp(ButtonID id)
   m_active->mouseUp(id);
 }
 
-bool Server::onMouseMovePrimary(int32_t x, int32_t y)
+bool Server::onMouseMovePrimary(int32_t x, int32_t y, int32_t dx, int32_t dy)
 {
   LOG_VERBOSE("onMouseMovePrimary %d,%d", x, y);
 
@@ -1743,6 +1745,12 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
     }
     xh = row->project(x, {ax, ax + aw}, zoneSize);
     yv = column->project(y, {ay, ay + ah}, zoneSize);
+    // Moving along the exposed edge through the inner corner is a local
+    // gesture. Require motion toward the peer on a newly exposed edge.
+    if (m_cornerLinks && !m_xDelta && ((xh > x && dx <= 0) || (xh < x && dx >= 0)))
+      xh = x;
+    if (m_cornerLinks && !m_yDelta && ((yv > y && dy <= 0) || (yv < y && dy >= 0)))
+      yv = y;
   }
   if (xh < ax + zoneSize) {
     xh -= zoneSize;
@@ -1916,6 +1924,19 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
 
       // skip rest of block
       break;
+    }
+
+    // A fast diagonal can cross both edges in one event. A link expects
+    // its tangential coordinate inside the screen, even at the very end.
+    if (m_cornerLinks && m_x != xc && m_y != yc) {
+      const auto vertical = m_y < ay ? Top : Bottom;
+      if (!hasAnyNeighbor(m_active, dir) ||
+          (hasAnyNeighbor(m_active, vertical) && std::abs(int64_t(dy)) > std::abs(int64_t(dx)))) {
+        dir = vertical;
+        m_x = xc;
+      } else {
+        m_y = yc;
+      }
     }
 
     // try to switch computer.  get the neighbor.

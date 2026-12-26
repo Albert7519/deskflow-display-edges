@@ -60,6 +60,12 @@ struct CornerPlan
   bool top;
   bool horizontal;
   bool vertical;
+  // The UI reports a physical side's coverage, not its fraction of the
+  // server bounding box. A laptop can extend far past the main display.
+  int sidePercent(int height) const
+  {
+    return height > 0 ? ((peer.y.end - peer.y.begin) * 100 + height / 2) / height : 0;
+  }
 };
 
 class DisplayEdges

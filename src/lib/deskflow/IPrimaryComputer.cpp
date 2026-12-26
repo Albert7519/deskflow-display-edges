@@ -38,11 +38,13 @@ bool IPrimaryComputer::ButtonInfo::equal(const ButtonInfo *a, const ButtonInfo *
 // IPrimaryComputer::MotionInfo
 //
 
-IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int32_t y)
+IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int32_t y, int32_t dx, int32_t dy)
 {
   auto *info = (MotionInfo *)malloc(sizeof(MotionInfo));
   info->m_x = x;
   info->m_y = y;
+  info->m_dx = dx;
+  info->m_dy = dy;
   return info;
 }
 

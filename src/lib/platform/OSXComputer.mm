@@ -115,6 +115,7 @@ OSXComputer::OSXComputer(IEventQueue *events, bool isPrimary, bool enableLangSyn
       m_events(events),
       m_impl(nullptr)
 {
+  m_cornerMotion = isPrimary && !Settings::value(Settings::Server::DisplayCorner).toString().isEmpty();
   m_displayID = CGMainDisplayID();
   if (!updateComputerShape(m_displayID, 0)) {
     throw DisplayInvalidException("failed to initialize computer shape");
@@ -1003,14 +1004,18 @@ bool OSXComputer::onMouseMove(CGEventRef event)
     CGFloat x = mx - m_xCursor;
     CGFloat y = my - m_yCursor;
 
-    if ((x == 0 && y == 0) || (mx == m_xCenter && mx == m_yCenter)) {
+    // After sliding along a recessed edge, pushing out can leave the
+    // absolute position unchanged. Preserve that input for corner routing.
+    const int32_t dx = m_cornerMotion ? CGEventGetIntegerValueField(event, kCGMouseEventDeltaX) : 0;
+    const int32_t dy = m_cornerMotion ? CGEventGetIntegerValueField(event, kCGMouseEventDeltaY) : 0;
+    if ((x == 0 && y == 0 && dx == 0 && dy == 0) || (mx == m_xCenter && my == m_yCenter)) {
       return true;
     }
 
     m_xCursor = (int32_t)mx;
     m_yCursor = (int32_t)my;
 
-    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
+    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor, dx, dy));
   } else {
     // motion on secondary computer.  the cursor is frozen (see leave()), so read
     // raw deltas from the event instead of diffing position.

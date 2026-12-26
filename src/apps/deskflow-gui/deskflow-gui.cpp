@@ -95,6 +95,12 @@ int main(int argc, char *argv[])
   parser.addOption(helpOption);
   parser.addOption(versionOption);
   parser.addOption(resetOption);
+#ifdef Q_OS_MACOS
+  const QCommandLineOption checkAccess(
+      "check-accessibility", "Report Accessibility status without prompting or starting the server"
+  );
+  parser.addOption(checkAccess);
+#endif
   parser.parse(QCoreApplication::arguments());
 
   if (!parser.errorText().isEmpty()) {
@@ -114,6 +120,11 @@ int main(int argc, char *argv[])
   }
 
 #ifdef Q_OS_MACOS
+  if (parser.isSet(checkAccess)) {
+    const bool granted = AXIsProcessTrusted();
+    QTextStream(stdout) << (granted ? "Accessibility granted" : "Accessibility required") << Qt::endl;
+    return granted ? s_exitSuccess : 1;
+  }
   // Keep the original server available while approving the new bundle.
   if (!checkMacAssistiveDevices())
     return 1;

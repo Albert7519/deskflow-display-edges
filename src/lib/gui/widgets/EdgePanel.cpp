@@ -49,7 +49,17 @@ struct Seam
   int height;
   int laptopHeight;
   int index;
+  CGDirectDisplayID mainId;
+  int width;
+
+  bool matches(const std::optional<Seam> &now, int expectedY) const;
 };
+
+bool Seam::matches(const std::optional<Seam> &now, int expectedY) const
+{
+  return now && now->id == id && now->mainId == mainId && now->x == x && now->y == expectedY &&
+         now->height == height && now->laptopHeight == laptopHeight && now->width == width;
+}
 
 // The adjustable seam is intentionally limited to side-by-side displays.
 // More complex topologies remain under the macOS display settings.
@@ -70,7 +80,8 @@ std::optional<Seam> seam(const DisplayEdges &geometry, const QString &corner)
     return {};
   for (int i = 0; i < 2; ++i) {
     if (geometry.displays[i].x.begin == b.origin.x && geometry.displays[i].y.begin == b.origin.y)
-      return Seam{other, int(b.origin.x), int(b.origin.y), int(a.size.height), int(b.size.height), i};
+      return Seam{other, int(b.origin.x), int(b.origin.y), int(a.size.height), int(b.size.height), i,
+                  main, int(b.size.width)};
   }
   return {};
 }
@@ -276,12 +287,17 @@ void EdgePanel::refresh()
   if (peer.isEmpty()) {
     m_hint->setText(label("Pair one client to use automatic corners.", "配对一台客户端后，可开启自动跨屏布局。"));
   } else if (plan && plan->horizontal && plan->vertical) {
-    int share = qRound(100.0 * ::rect(plan->peer).height() / ::rect(plan->desktop).height());
+    const auto source = std::find_if(geometry.displays.begin(), geometry.displays.end(), [&](const Display &d) {
+      const bool touches = plan->right ? d.x.end == plan->peer.x.begin : d.x.begin == plan->peer.x.end;
+      return touches && d.y.begin <= plan->peer.y.begin && d.y.end >= plan->peer.y.end;
+    });
+    const auto height = source == geometry.displays.end() ? 0 : source->y.end - source->y.begin;
+    const int share = plan->sidePercent(height);
     const auto side = plan->right ? label("right", "右") : label("left", "左");
     const auto end = plan->top ? label("top", "上") : label("bottom", "下");
-    m_hint->setText(label("Use the %1 edge (%2 %3%) or the other display’s %2 edge. Follow the arrows to return.",
-                          "从%1侧边缘的%2方 %3% 或另一块屏幕的%2边缘进入客户端，沿箭头反向返回。")
-                        .arg(side, end).arg(share));
+    const auto screen = source == geometry.displays.end() ? label("Mac display", "本机屏幕") : displayName(*source);
+    m_hint->setText(label("%1 · %2 edge, %3 %4%   /   Other display · %3 edge",
+                          "%1 %2侧的%3方 %4%  ·  另一块屏幕的%3边缘").arg(screen, side, end).arg(share));
   } else if (plan) {
     const auto side = plan->vertical ? (plan->top ? label("top", "上") : label("bottom", "下"))
                                      : (plan->right ? label("right", "右") : label("left", "左"));
@@ -334,8 +350,13 @@ void EdgePanel::adjustSeam()
     int edge = qRound(original.height * slider->value() / 100.0);
     int y = top ? edge : original.height - edge - original.laptopHeight;
     geometry.displays[original.index].y = {y, y + original.laptopHeight};
-    note->setText(label("Client   %1%     ·     Mac   %2%", "客户端占 %1%     ·     Mac 占 %2%")
-                      .arg(slider->value()).arg(100 - slider->value()));
+    const int local = std::min(100 - slider->value(), qRound(100.0 * original.laptopHeight / original.height));
+    const int gap = 100 - slider->value() - local;
+    auto text = label("Client   %1%     ·     Mac   %2%", "客户端占 %1%     ·     Mac 占 %2%")
+                    .arg(slider->value()).arg(local);
+    if (gap > 0)
+      text += label("     ·     No display   %1%", "     ·     无屏幕相邻 %1%").arg(gap);
+    note->setText(text);
     diagram->setMap(geometry, corner, peerName(), m_clients.contains(peerName()));
   };
   connect(slider, &QSlider::valueChanged, &dialog, update);
@@ -351,14 +372,15 @@ void EdgePanel::adjustSeam()
                                "显示器排列已变化或调整失败。请在系统设置的「显示器」里核对后重试。"));
   };
   const auto current = seam(primaryDisplayEdges(), corner);
-  if (!current || current->id != original.id || current->x != original.x || current->y != original.y ||
-      current->height != original.height || current->laptopHeight != original.laptopHeight ||
-      !moveDisplay(original, y, kCGConfigureForSession)) {
+  if (!original.matches(current, original.y) || !moveDisplay(original, y, kCGConfigureForSession)) {
     failed();
     return;
   }
   QMessageBox confirm(QMessageBox::Question, dialog.windowTitle(),
                       label("Keep this arrangement?", "保留新的屏幕排列？"), QMessageBox::NoButton, this);
+  // Native alerts take a snapshot of the message when opened. A Qt dialog
+  // keeps the remaining-time label live as the revert timer counts down.
+  confirm.setOption(QMessageBox::Option::DontUseNativeDialog, true);
   auto keep = confirm.addButton(label("Keep", "保留"), QMessageBox::AcceptRole);
   auto revert = confirm.addButton(label("Restore", "恢复原位"), QMessageBox::RejectRole);
   confirm.setDefaultButton(revert);
@@ -374,7 +396,8 @@ void EdgePanel::adjustSeam()
   timer.start(1000);
   confirm.exec();
   timer.stop();
-  if (!CGDisplayIsActive(original.id) || CGDisplayBounds(original.id).origin.y != y) {
+  // A hotplug or a concurrent change in System Settings supersedes our preview.
+  if (!original.matches(seam(primaryDisplayEdges(), corner), y)) {
     failed();
   } else if (confirm.clickedButton() == keep) {
     if (!moveDisplay(original, y, kCGConfigurePermanently)) {

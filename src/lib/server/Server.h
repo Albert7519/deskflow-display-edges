@@ -28,9 +28,6 @@ class BaseClientProxy;
 class EventQueueTimer;
 class PrimaryClient;
 class InputFilter;
-namespace deskflow {
-class Computer;
-}
 class IEventQueue;
 class Thread;
 class ClientListener;
@@ -137,7 +134,7 @@ public:
   client (local computer) \p primaryClient.  The client retains
   ownership of \p primaryClient.
   */
-  Server(ServerConfig &config, PrimaryClient *primaryClient, deskflow::Computer *computer, IEventQueue *events);
+  Server(ServerConfig &config, PrimaryClient *primaryClient, IEventQueue *events);
   Server(Server const &) = delete;
   Server(Server &&) = delete;
   ~Server();
@@ -205,6 +202,8 @@ public:
   //@}
 
 private:
+  friend class RoutingTests;
+
   // get canonical name of client
   std::string getName(const BaseClientProxy *) const;
 
@@ -334,7 +333,7 @@ private:
   void onKeyRepeat(KeyID, KeyModifierMask, int32_t, KeyButton, const std::string &);
   void onMouseDown(ButtonID);
   void onMouseUp(ButtonID);
-  bool onMouseMovePrimary(int32_t x, int32_t y);
+  bool onMouseMovePrimary(int32_t x, int32_t y, int32_t dx = 0, int32_t dy = 0);
   void onMouseMoveSecondary(int32_t dx, int32_t dy);
   void onMouseWheel(int32_t xDelta, int32_t yDelta);
 
@@ -401,9 +400,6 @@ private:
 
   // delay for double-tap computer switching
   double m_switchTwoTapDelay = 0.0;
-
-  // server computer
-  deskflow::Computer *m_computer;
 
   IEventQueue *m_events = nullptr;
   size_t m_maximumClipboardSize = INT_MAX;

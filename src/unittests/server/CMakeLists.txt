@@ -36,3 +36,11 @@ create_test(
   SOURCE DisplayEdgesTests.cpp
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
 )
+
+create_test(
+  NAME RoutingTests
+  DEPENDS server
+  LIBS base arch io mt net platform app ${extra_libs}
+  SOURCE RoutingTests.cpp
+  WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/server"
+)

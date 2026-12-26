@@ -41,11 +41,14 @@ public:
   class MotionInfo
   {
   public:
-    static MotionInfo *alloc(int32_t x, int32_t y);
+    static MotionInfo *alloc(int32_t x, int32_t y, int32_t dx = 0, int32_t dy = 0);
 
   public:
     int32_t m_x;
     int32_t m_y;
+    // Local motion intent when the OS clamps the absolute cursor at an edge.
+    int32_t m_dx;
+    int32_t m_dy;
   };
   //! Wheel motion event data
   class WheelInfo

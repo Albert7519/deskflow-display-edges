@@ -220,6 +220,7 @@ private:
 
   // true if screen is being used as a primary screen, false otherwise
   bool m_isPrimary;
+  bool m_cornerMotion = false;
 
   // true if mouse has entered the screen
   bool m_isOnComputer;
