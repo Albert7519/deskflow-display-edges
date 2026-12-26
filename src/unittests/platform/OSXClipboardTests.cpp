@@ -13,7 +13,7 @@
 
 void OSXClipboardTests::open()
 {
-  OSXClipboard clipboard;
+  OSXClipboard clipboard(kPasteboardUniqueName);
   QVERIFY(clipboard.open(0));
   QVERIFY(clipboard.empty());
   clipboard.close();
@@ -23,9 +23,12 @@ void OSXClipboardTests::singleFormat()
 {
   using enum IClipboard::Format;
 
-  OSXClipboard clipboard;
+  OSXClipboard clipboard(kPasteboardUniqueName);
   QVERIFY(clipboard.empty());
+  OSXClipboard other(kPasteboardUniqueName);
+  QVERIFY(other.empty());
   clipboard.add(Text, m_testString);
+  QVERIFY(!other.has(Text));
   QVERIFY(clipboard.has(Text));
   QCOMPARE(clipboard.get(Text), m_testString);
 }

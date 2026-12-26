@@ -57,6 +57,9 @@ void OSXKeyStateTests::mapModifiersFromOSX_OSXMask()
 
 void OSXKeyStateTests::fakePollShift()
 {
+  if (qEnvironmentVariable("DESKFLOW_TEST_LIVE_KEYS") != "1")
+    QSKIP("Requires a dedicated desktop. Sends keystrokes to the foreground application.");
+
   deskflow::KeyMap keyMap;
   EventQueue eventQueue;
   OSXKeyState keyState(&eventQueue, keyMap, {"en"}, true);
@@ -77,6 +80,9 @@ void OSXKeyStateTests::fakePollShift()
 
 void OSXKeyStateTests::fakePollChar()
 {
+  if (qEnvironmentVariable("DESKFLOW_TEST_LIVE_KEYS") != "1")
+    QSKIP("Requires a dedicated desktop. Sends keystrokes to the foreground application.");
+
   deskflow::KeyMap keyMap;
   EventQueue eventQueue;
   OSXKeyState keyState(&eventQueue, keyMap, {"en"}, true);
@@ -96,6 +102,9 @@ void OSXKeyStateTests::fakePollChar()
 
 void OSXKeyStateTests::fakePollCharWithModifier()
 {
+  if (qEnvironmentVariable("DESKFLOW_TEST_LIVE_KEYS") != "1")
+    QSKIP("Requires a dedicated desktop. Sends keystrokes to the foreground application.");
+
   deskflow::KeyMap keyMap;
   EventQueue eventQueue;
   OSXKeyState keyState(&eventQueue, keyMap, {"en"}, true);

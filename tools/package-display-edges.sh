@@ -28,9 +28,22 @@ macdeployqt "$app" -executable="$app/Contents/MacOS/deskflow-core" \
 unlink lib/QtSvg.framework
 rmdir lib
 if grep 'ERROR:' deploy.log; then exit 1; fi
+# Fail before signing if a local pairing, profile or Homebrew dependency leaked into the bundle.
+if [[ -n "$(find "$app" -type f \( -iname '*.pem' -o -iname '*.key' -o -iname '*.p12' -o -iname '*.crt' \
+    -o -iname 'Deskflow.conf' -o -iname '*-server.conf' -o -iname '*fingerprints*.txt' \) -print -quit)" ]]; then
+  echo 'Unexpected local settings or credential file in bundle' >&2
+  exit 1
+fi
+find "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/PlugIns" -type f \
+  \( -perm -100 -o -name '*.dylib' \) -exec otool -L {} + >linked-libraries.log
+if grep -E '^[[:space:]]+/(opt/|usr/local/|Users/|private/)' linked-libraries.log; then
+  echo 'Found an absolute path to a development library' >&2
+  exit 1
+fi
 codesign --force --deep -s - "$app"
 codesign --verify --strict --deep "$app"
 "$app/Contents/MacOS/deskflow-core" --version
 mv "$app" "Deskflow Edges.app"
 ditto -c -k --sequesterRsrc --keepParent "Deskflow Edges.app" Deskflow-Edges.zip
+unzip -tq Deskflow-Edges.zip
 shasum -a 256 Deskflow-Edges.zip

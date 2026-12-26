@@ -19,8 +19,10 @@ class IOSXClipboardConverter;
 class OSXClipboard : public IClipboard
 {
 public:
-  OSXClipboard();
-  virtual ~OSXClipboard();
+  explicit OSXClipboard(CFStringRef name = kPasteboardClipboard);
+  OSXClipboard(const OSXClipboard &) = delete;
+  OSXClipboard &operator=(const OSXClipboard &) = delete;
+  ~OSXClipboard() override;
 
   //! Test if clipboard is owned by deskflow
   static bool isOwnedByDeskflow();

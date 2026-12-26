@@ -1,6 +1,14 @@
 # Deskflow Display Edges
 
-macOS preview 0.2 based on Deskflow 1.27.0. Choose a corner in the server window to follow the local display arrangement. [Build, configure and test the L-shaped layout](../docs/DisplayEdges.md). The feature is opt-in. The upstream project and its download links are described below.
+**macOS preview 0.2.1** · Based on Deskflow 1.27.0 · One Mac server, two local displays, one remote computer
+
+Use the empty corner of an L-shaped desktop for a Windows client. With **Top right** selected, move right from the upper portion of the main display or up from the laptop. Both paths lead to the same Windows desktop. Moving across the shared part of the two Mac displays stays local.
+
+[Build and configure Deskflow Edges](../docs/DisplayEdges.md) · [Routing tests](../src/unittests/server/RoutingTests.cpp)
+
+**中文速览**　让一台 Windows 电脑占据两块 Mac 屏幕之间的空角。在主窗口选择「右上方」后，可以从主屏右上侧向右进入 Windows，也可以从 Mac 内屏向上进入。选择「调整分界」可预览位置。应用后若在 15 秒内未确认，程序会恢复原来的排列。
+
+The corner setting is optional. The original Deskflow project and its downloads are described below. To try this preview, build the source in this repository.
 
 ---
 

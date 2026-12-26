@@ -63,11 +63,13 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_INSTALLER=OFF \
 cmake --build build -j 6
 mkdir -p build/test-home/Deskflow
 XDG_CONFIG_HOME="$PWD/build/test-home" XDG_STATE_HOME="$PWD/build/test-home" \
-  ctest --test-dir build/src/unittests -E '^OSXKeyStateTests$' --output-on-failure
+  ctest --test-dir build/src/unittests --output-on-failure
 tools/package-display-edges.sh build local-preview
 ```
 
-Run OSXKeyStateTests separately on a dedicated desktop. It generates real key events. The macOS app uses a local ad-hoc signature. Rebuilding can require renewed permission. Its default profile lives under `~/Library/Application Support/Deskflow Edges`. Never commit private configurations or TLS material. A public binary needs dependency license review and signing/notarization.
+macOS clipboard tests use fresh, uniquely named pasteboards. The modifier mapping test runs without typing. Three hardware key tests skip by default because they post key events to the foreground app. Only on a dedicated test desktop, run `DESKFLOW_TEST_LIVE_KEYS=1 build/src/unittests/platform/OSXKeyStateTests` to enable them.
+
+The macOS app uses a local ad-hoc signature. Rebuilding can require renewed permission. Its default profile lives under `~/Library/Application Support/Deskflow Edges`. Never commit private configurations or TLS material. A public binary needs dependency license review and signing/notarization.
 
 To check a packaged update while the current server keeps running, launch the candidate through macOS. This command reports the candidate’s Accessibility status without prompting, starting a server or changing permissions.
 
