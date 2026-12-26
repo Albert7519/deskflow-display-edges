@@ -1,3 +1,4 @@
+# Modified for Deskflow Edges by Albert7519 on 2026-12-27.
 # SPDX-FileCopyrightText: (C) 2025 Deskflow Developers
 # SPDX-License-Identifier: MIT
 

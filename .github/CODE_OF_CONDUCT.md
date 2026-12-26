@@ -1,18 +1,7 @@
-# Deskflow Code of Conduct
+# Deskflow Edges community guidelines
 
-## Our Pledge
+Keep discussion respectful and focused on the work. Describe the behavior you observed, explain your reasoning and allow room for different setups. Use anonymized examples and respect the privacy of contributors.
 
-We want the Deskflow community to be one where everyone can work together. We pledge to keep our community focused on the project and the code around the project. 
+The maintainers of this fork handle moderation here. They may remove material that exposes personal data, stop abusive discussions or restrict participation in response to harassment.
 
-## Community Standards
-
- * Keep interactions respectful and focused on the project
- * Contributions are expected to follow the [contribution guide](https://github.com/deskflow/deskflow/wiki/Contributing).
- 
-## Enforcement
-
-Enforcement will be done at the descression of the Deskflow Moderators.
-
- 1. Warning
- 2. Temporary ban
- 3. Permanent banning
+See [Contributing](CONTRIBUTING.md) for reporting and testing guidance.

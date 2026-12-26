@@ -1,3 +1,5 @@
+// Created for Deskflow Edges by Albert7519 on 2026-12-27.
+// SPDX-FileCopyrightText: 2026 Albert7519
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "../deskflow/MockEventQueue.h"
 #include "arch/Arch.h"

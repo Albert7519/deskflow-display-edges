@@ -1,201 +1,41 @@
-# Deskflow Display Edges
+# Deskflow Edges
 
-**macOS preview 0.3.0** · Based on Deskflow 1.27.0 · One Mac server, two local displays, one remote computer
+**0.3.0 · macOS source preview**　[中文](#中文) · [Build and setup](../docs/DisplayEdges.md#local-build) · [Report a problem](https://github.com/Albert7519/deskflow-display-edges/issues/new/choose)
 
-Use the empty corner of an L-shaped desktop for a Windows client. With **Top right** selected, move right from the upper portion of the main display or up from the laptop. Both paths lead to the same Windows desktop. Moving across the shared part of the two Mac displays stays local.
+Move the pointer to the same Windows PC from two different screens on your Mac. This independent fork of [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0) supports a Mac with two extended displays and one remote computer. The Windows PC runs the regular Deskflow client.
 
-[Build and configure Deskflow Edges](../docs/DisplayEdges.md) · [Routing tests](../src/unittests/server/RoutingTests.cpp)
+![Dragging a display to give Windows the top two thirds of the main display’s right edge](../docs/arrange-displays.png)
 
-**中文速览**　让一台 Windows 电脑占据两块 Mac 屏幕之间的空角。在主窗口选择「右上方」后，可以从主屏右上侧向右进入 Windows，也可以从 Mac 内屏向上进入。选择「调整布局」可直接拖动屏幕。点「完成」后若在 15 秒内未确认，程序会恢复原来的排列。
+*The dotted line previews the split. Arrows show where the pointer crosses between computers. The Windows tile represents its usable edges, so its size can differ from the physical screen.*
 
-The corner setting is optional. The original Deskflow project and its downloads are described below. To try this preview, build the source in this repository.
+## Try an inside corner
 
----
+1. [Build the Mac server](../docs/DisplayEdges.md#local-build), quit any other Deskflow server and pair one client over TLS. Verify fingerprints on both computers. macOS requests Accessibility access so the server can share keyboard and pointer input.
+2. Select **Top right** for the layout above. Move right from the upper part of the main display to reach Windows. Move right lower down to stay on your Mac. You can also move up from the laptop to Windows and down to return.
+3. Choose **Arrange** and drag a screen. Hold Option to move past snap points. **Done** temporarily changes your macOS display positions. Choose **Keep** within 15 seconds or the old positions return.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/deskflow/deskflow-artwork/blob/main/logo/deskflow-logo-dark-200px.png?raw=true">
-  <source media="(prefers-color-scheme: light)" srcset="https://github.com/deskflow/deskflow-artwork/blob/main/logo/deskflow-logo-light-200px.png?raw=true">
-  <img alt="Deskflow" src="https://github.com/user-attachments/assets/f005b958-24df-4f4a-9bfd-4f834dae59d6">
-</picture>
+The other three corners work by the same principle. Select **Standard grid** to disable automatic routing. Saved display positions remain in macOS.
 
-**Deskflow** is a free and open source keyboard and mouse sharing app.
-Use the keyboard, mouse, or trackpad of one computer to control nearby computers,
-and work seamlessly between them.
-It's like a software KVM (but without the video).
-TLS encryption is enabled by default. Wayland is supported. Clipboard sharing is supported.
+## What to test
 
-> [!TIP]
->
-> **Chat with us**
->
-> - Main discussion on Matrix: [`#deskflow:matrix.org`](https://matrix.to/#/#deskflow:matrix.org) ([Matrix clients](https://matrix.org/ecosystem/clients/))
-> - Discussion also happens on IRC: `#deskflow` or `#deskflow-dev` on [Libera Chat](https://libera.chat/)
-> - Start a [new discussion](https://github.com/deskflow/deskflow/discussions) on our GitHub project.
+- Try slow crossings and fast diagonals near the corner. Report the direction, the expected screen and where the pointer landed.
+- Unplug and reconnect an external monitor. Automatic routing can fall back to one edge when the corner disappears.
+- Look for stutter during continuous movement. The sender can replace a queued, unsent absolute position with the newest one. Clicks, keys, scrolling and relative movements retain their order. Network delay can still affect motion.
 
-## Download
+This preview targets one paired client. Multiple monitors on that client appear as one rectangle. It does not model enclosed gaps or arbitrary grids of remote computers. This repository provides source and local build instructions. Upstream installers do not contain these changes.
 
-[![Downloads: Stable Release](https://img.shields.io/github/downloads/deskflow/deskflow/latest/total?style=for-the-badge&logo=github&label=Download%20Stable)](https://github.com/deskflow/deskflow/releases/latest)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[![Downloads: Continuous Build](https://img.shields.io/github/downloads/deskflow/deskflow/continuous/total?style=for-the-badge&logo=github&label=Download%20Continuous)](https://github.com/deskflow/deskflow/releases/continuous)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;[![Download From Flathub](https://img.shields.io/flathub/downloads/org.deskflow.deskflow?style=for-the-badge&logo=flathub&label=Download%20from%20flathub)](https://flathub.org/apps/org.deskflow.deskflow)
+## 中文
 
-> [!NOTE]
-> On Windows, you will need to install the
-> [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#latest-microsoft-visual-c-redistributable-version).  
-> Download latest: [`vc_redist.x64.exe`](https://aka.ms/vc14/vc_redist.x64.exe) [`vc_redist.arm64.exe`](https://aka.ms/vc14/vc_redist.arm64.exe)
+**Deskflow Edges 0.3.0 是独立维护的源码预览版。** 适合一台接着外屏的 Mac 和一台运行原版 Deskflow 的 Windows 电脑。
 
-> [!TIP]
-> For macOS users, the easiest way to install and stay up to date is to use [Homebrew](https://brew.sh) with our [homebrew-tap](https://github.com/deskflow/homebrew-tap).
-> macOS reports unsigned apps as damaged. This occurs because we do not use an Apple certificate for notarization. Clear the quarantine attribute to run the app: `xattr -c Deskflow.app`
+按图中布局选择「右上方」。从主屏右侧的上段向右，或从 Mac 内屏向上，都能进入 Windows。主屏右侧下段仍通往 Mac 内屏。点击「调整布局…」后直接拖动屏幕，按住 Option 暂停吸附。点击「完成」会临时改变 macOS 的显示器排列，15 秒内未点「保留」就会恢复。
 
-To use Deskflow, download one of our [packages](https://github.com/deskflow/deskflow/releases), install `deskflow` (from your package repository), or [build it](https://github.com/deskflow/deskflow/wiki/Building) from source.
+[本地编译与配置](../docs/DisplayEdges.md) · [反馈问题](https://github.com/Albert7519/deskflow-display-edges/issues/new/choose) · [参与开发](CONTRIBUTING.md)
 
-## Stats
+## Origin and license
 
-[![GitHub commit activity](https://img.shields.io/github/commit-activity/m/deskflow/deskflow?logo=github)](https://github.com/deskflow/deskflow/commits/master/)
-[![GitHub top language](https://img.shields.io/github/languages/top/deskflow/deskflow?logo=github)](https://github.com/deskflow/deskflow/commits/master/)
-[![GitHub License](https://img.shields.io/github/license/deskflow/deskflow?logo=github)](LICENSE)
-[![REUSE status](https://api.reuse.software/badge/github.com/deskflow/deskflow)](https://api.reuse.software/info/github.com/deskflow/deskflow)
+Based on [Deskflow](https://github.com/deskflow/deskflow) and the use case in [issue 6257](https://github.com/deskflow/deskflow/issues/6257). Thanks to the Deskflow, Barrier and Synergy contributors. This preview is maintained separately from upstream.
 
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=deskflow_deskflow&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=deskflow_deskflow)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=deskflow_deskflow&metric=coverage)](https://sonarcloud.io/summary/new_code?id=deskflow_deskflow)
-[![Code Smells](https://sonarcloud.io/api/project_badges/measure?project=deskflow_deskflow&metric=code_smells)](https://sonarcloud.io/summary/new_code?id=deskflow_deskflow)
-[![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=deskflow_deskflow&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=deskflow_deskflow)
+Changes by Albert7519 on 2026-12-27 include display routing, the drag editor, event queue handling, tests and local macOS packaging. The application is distributed under [GPL-2.0-only](../LICENSE) with the [OpenSSL exception](../LICENSES/LicenseRef-OpenSSL-Exception.txt). See [file-specific licenses](../REUSE.toml) and the SPDX headers.
 
-[![CI](https://github.com/deskflow/deskflow/actions/workflows/continuous-integration.yml/badge.svg)](https://github.com/deskflow/deskflow/actions/workflows/continuous-integration.yml)
-[![CodeQL Analysis](https://github.com/deskflow/deskflow/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/deskflow/deskflow/actions/workflows/codeql-analysis.yml)
-[![SonarCloud Analysis](https://github.com/deskflow/deskflow/actions/workflows/sonarcloud-analysis.yml/badge.svg)](https://github.com/deskflow/deskflow/actions/workflows/sonarcloud-analysis.yml)
-
-## Contribute
-
-[![Good first issues](https://img.shields.io/github/issues/deskflow/deskflow/good%20first%20issue?label=good%20first%20issues&color=%2344cc11)](https://github.com/deskflow/deskflow/labels/good%20first%20issue)
-
-There are many ways to contribute to the Deskflow project.
-
-We're a friendly, active, and welcoming community focused on building a great app.
-
-Read our [Contributing](https://github.com/deskflow/deskflow/wiki/Contributing) page to get started.
-
-For instructions on building Deskflow, use the wiki page: [Building](https://github.com/deskflow/deskflow/wiki/Building)
-
-## Operating Systems
-
-We support all major operating systems, including Windows, macOS, Linux, and Unix-like BSD-derived.
-
-Windows 10 v1809 or higher is required.
-
-macOS 13 or higher is required to use our CI builds for Apple Silicon machines. macOS 12 or higher is required for Intel macs or local builds.
-
-Linux requires libei 1.3+ and libportal 0.8+ for the server/client. Additionally, Qt 6.7+ is required for the GUI.
-Linux users with systems not meeting these requirements should use flatpak in place of a native package.
-
-We officially support FreeBSD, and would also like to support: OpenBSD, NetBSD, DragonFly, Solaris.
-
-## Repology
-
-Repology monitors a huge number of package repositories and other sources comparing package
-versions across them and gathering other information.
-
-[![Repology](https://repology.org/badge/vertical-allrepos/deskflow.svg?columns=2&exclude_unsupported)](https://repology.org/project/deskflow/versions)
-
-## Installing on macOS
-
-When you install Deskflow on macOS, you need to allow accessibility access (Privacy & Security) to both the `Deskflow` app and the `deskflow` process.
-
-If using Sequoia, you may also need to allow `Deskflow` under Local Network‍ settings (Privacy & Security).
-When prompted by the OS, go to the settings and enable the access.
-
-If you are upgrading and you already have `Deskflow` or `deskflow`
-on the allowed list you will need to manually remove them before accessibility access can be granted to the new version.
-
-macOS users who download directly from releases may need to run `xattr -c /Applications/Deskflow.app` after copying the app to the `Applications` dir.
-
-It is recommended to install Deskflow using [Homebrew](https://brew.sh) from our [homebrew-tap](https://github.com/deskflow/homebrew-tap)
-
-To add our tap, run:
-
-```
-brew tap deskflow/tap
-```
-
-Then install either:
-
-- Stable: `brew install deskflow`
-- Continuous: `brew install deskflow-dev`
-
-## Similar Projects
-
-In the open source developer community, similar projects collaborate for the improvement of all
-mouse and keyboard sharing tools. We aim for idea sharing and interoperability.
-
-- [**Lan Mouse**](https://github.com/feschber/lan-mouse) -
-  Rust implementation with the goal of having native front-ends and interoperability with
-  Deskflow/Synergy.
-- [**Synergy**](https://symless.com/synergy) -
-  Downstream commercial fork. Synergy sponsors Deskflow with financial support and contributes code ([learn more](https://github.com/deskflow/deskflow/wiki/Relationship-with-Synergy)).
-- [**Input Leap**](https://github.com/input-leap/input-leap) -
-  Inactive Deskflow/Synergy-derivative with the goal continuing Barrier development (now a dead fork).
-
-## FAQ
-
-### Is Deskflow compatible with Synergy, Input Leap, or Barrier?
-
-Yes, Deskflow has network compatibility with all forks:
-
-- Requires Deskflow >= v1.17.0.96
-- Deskflow will _just work_ with Input Leap and Barrier (server or client).
-- Connecting a Deskflow client to a Synergy 1 server will also _just work_.
-- To connect a Synergy 1 client, you need to select the Synergy protocol in the Deskflow server settings.
-
-_Note:_ Only Synergy 1 is compatible with Deskflow (Synergy 3 is not yet compatible).
-
-### Is Deskflow compatible with Lan Mouse?
-
-We would love to see compatibility with Lan Mouse. This may be quite an effort as currently the way they handle the generated input is very different.
-
-### If I want to solve issues in Deskflow do I need to contribute to a fork?
-
-We welcome PRs (pull requests) from the community. If you'd like to make a change, please feel
-free to [start a discussion](https://github.com/deskflow/deskflow/discussions) or
-[open a PR](https://github.com/deskflow/deskflow/wiki/Contributing).
-
-### Is clipboard sharing supported?
-
-Absolutely. The clipboard-sharing feature is a cornerstone feature of the product and we are
-committed to maintaining and improving that feature.
-
-### Is Wayland for Linux supported?
-
-Yes! Wayland (the Linux display server protocol aimed to become the successor of the X Window
-System) is an important platform for us.
-The [`libei`](https://gitlab.freedesktop.org/libinput/libei) and
-[`libportal`](https://github.com/flatpak/libportal) libraries enable
-Wayland support for Deskflow. We would like to give special thanks to Peter Hutterer,
-who is the author of `libei`, a major contributor to `libportal`, and the author of the Wayland
-implementation in Deskflow. Others such as Olivier Fourdan and Povilas Kanapickas helped with the
-Wayland implementation.
-
-Some features _may_ be unavailable or broken on Wayland. Please see the [known Wayland issues](https://github.com/deskflow/deskflow/discussions/7499).
-
-### Where did it all start?
-
-Deskflow was first created as Synergy in 2001 by Chris Schoeneman.
-Read about the [history of the project](https://github.com/deskflow/deskflow/wiki/History) on our
-wiki.
-
-## Meow'Dib (our mascot)
-
-![Meow'Dib](https://github.com/user-attachments/assets/726f695c-3dfb-4abd-875d-ed658f6c610f)
-
-## Deskflow Contributors
-
-[![Sponsored by Synergy](https://raw.githubusercontent.com/deskflow/deskflow-artwork/b2c72a3e60a42dee793bd47efc275b5ee0bdaa5f/misc/synergy-sponsor.svg)](https://symless.com/synergy)
-
-[Synergy](https://symless.com/synergy) sponsors the Deskflow project by contributing code and providing financial support ([learn more](https://github.com/deskflow/deskflow/wiki/Relationship-with-Synergy)).
-
-Deskflow is made by possible by these contributors.
-
- <a href = "https://github.com/deskflow/deskflow/graphs/contributors">
-   <img src = "https://contrib.rocks/image?repo=deskflow/deskflow"/>
- </a>
-
-## License
-
-This project is licensed under [GPL-2.0](LICENSE) with an [OpenSSL exception](../LICENSES/LicenseRef-OpenSSL-Exception.txt).
+[Routing algorithm](../src/lib/common/DisplayEdges.cpp) · [Round-trip tests](../src/unittests/server/RoutingTests.cpp) · [Contributing](CONTRIBUTING.md)

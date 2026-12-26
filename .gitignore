@@ -3,6 +3,10 @@
 # SPDX-FileCopyrightText: Copyright (C) 2010 Jason Axelson <BostonVaulter@gmail.com>
 # SPDX-License-Identifier: MIT
 
+# Modified for Deskflow Edges by Albert7519 on 2026-12-27.
+/local-preview/
+/access-check.log
+
 # temp dirs created during build
 /build
 /dist

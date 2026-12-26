@@ -1,4 +1,6 @@
 #!/bin/bash
+# Created for Deskflow Edges by Albert7519 on 2026-12-27.
+# SPDX-FileCopyrightText: 2026 Albert7519
 # SPDX-License-Identifier: MIT
 # Package a local, ad-hoc signed development build. No distribution credentials.
 set -euo pipefail
@@ -13,6 +15,7 @@ ditto LICENSES "$resource/LICENSES"
 mkdir -p "$resource/docs"
 cp docs/DisplayEdges.md "$resource/docs/"
 cp "$build"/docs/*.md "$resource/docs/"
+source_dir="$(pwd -P)"
 cd "$out"
 app=Deskflow.app
 info=$app/Contents/Info.plist
@@ -40,6 +43,24 @@ if grep -E '^[[:space:]]+/(opt/|usr/local/|Users/|private/)' linked-libraries.lo
   echo 'Found an absolute path to a development library' >&2
   exit 1
 fi
+# Inspect file contents as well as dynamic library references. A compiled
+# __FILE__ string can contain the builder's home even in a release executable.
+for prefix in "$source_dir" "$HOME"; do
+  if [[ -z "$prefix" || "$prefix" == "/" ]]; then
+    echo 'Cannot determine a safe path prefix for bundle inspection' >&2
+    exit 1
+  fi
+  if LC_ALL=C grep -arFq -- "$prefix/" "$app"; then
+    echo 'Found a private build path in the app. Use a clean Release build.' >&2
+    exit 1
+  else
+    result=$?
+    if [[ "$result" != 1 ]]; then
+      echo 'Unable to inspect app for private build paths' >&2
+      exit 1
+    fi
+  fi
+done
 codesign --force --deep -s - "$app"
 codesign --verify --strict --deep "$app"
 "$app/Contents/MacOS/deskflow-core" --version

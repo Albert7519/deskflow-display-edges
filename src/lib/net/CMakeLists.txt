@@ -1,3 +1,4 @@
+# Modified for Deskflow Edges by Albert7519 on 2026-12-27.
 # SPDX-FileCopyrightText: (C) 2024 - 2025 Chris Rizzitello <sithlord48@gmail.com>
 # SPDX-FileCopyrightText: (C) 2012 - 2024 Symless Ltd
 # SPDX-FileCopyrightText: (C) 2009 - 2012 Nick Bolton
@@ -47,6 +48,12 @@ add_library(net STATIC
   TCPSocketFactory.h
   TSocketMultiplexerMethodJob.h
 )
+
+# Keep compiler-provided source locations in TLS diagnostics relative to
+# the checkout. Developers can still use absolute paths in Debug builds.
+if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(net PRIVATE "$<$<CONFIG:Release>:-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.>")
+endif()
 
 target_link_libraries(
   net

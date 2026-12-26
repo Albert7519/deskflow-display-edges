@@ -1,6 +1,6 @@
 # Deskflow Edges • macOS preview 0.3.0
 
-This private development branch is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
+This independent source preview is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
 It addresses the two-computer corner layout in [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
 The macOS server uses the existing Deskflow protocol. No helper runs alongside the app.
 
@@ -62,18 +62,23 @@ Manual percentages are static. Recompute after changing geometry. Here the right
 
 ## Local build
 
-Apple Silicon with command line tools and Homebrew, from the repository root:
+On an Apple Silicon Mac with the Xcode command line tools and Homebrew, clone this repository in a directory of your choice. If you have a source archive, extract it and skip the first two commands. Build from the directory that contains CMakeLists.txt. The script creates a new directory named `local-preview`. Use a fresh output directory if you build again.
 
 ```sh
+git clone https://github.com/Albert7519/deskflow-display-edges.git
+cd deskflow-display-edges
 brew install cmake ninja qtbase qttools qttranslations qtsvg openssl@3
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_INSTALLER=OFF \
   -DSKIP_BUILD_TESTS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
 cmake --build build -j 6
+unset DESKFLOW_TEST_LIVE_KEYS
 mkdir -p build/test-home/Deskflow
 XDG_CONFIG_HOME="$PWD/build/test-home" XDG_STATE_HOME="$PWD/build/test-home" \
   ctest --test-dir build/src/unittests --output-on-failure
 tools/package-display-edges.sh build local-preview
 ```
+
+The package step checks linked libraries, pairing files and absolute paths from the build machine before signing. Use the app inside `local-preview` and leave your original Deskflow installation in place. Quit the original server before launching Edges. The bundle version identifies the Edges preview. The core version still follows upstream numbering.
 
 macOS clipboard tests use fresh, uniquely named pasteboards. The modifier mapping test runs without typing. Three hardware key tests skip by default because they post key events to the foreground app. Only on a dedicated test desktop, run `DESKFLOW_TEST_LIVE_KEYS=1 build/src/unittests/platform/OSXKeyStateTests` to enable them.
 

@@ -1,3 +1,4 @@
+// Modified for Deskflow Edges by Albert7519 on 2026-12-27.
 /*
  * Deskflow -- mouse and keyboard sharing utility
  * SPDX-FileCopyrightText: (C) 2024 Chris Rizzitello <sithord48@gmail.com>
