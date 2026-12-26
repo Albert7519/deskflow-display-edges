@@ -1,4 +1,4 @@
-# Deskflow Edges • macOS preview 0.2.1
+# Deskflow Edges • macOS preview 0.3.0
 
 This private development branch is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
 It addresses the two-computer corner layout in [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
@@ -9,7 +9,7 @@ The macOS server uses the existing Deskflow protocol. No helper runs alongside t
 1. Keep the original Deskflow app. Quit it fully before starting the Edges server. macOS may request Accessibility for the new application.
 2. Pair one client in the normal server grid and verify fingerprints on both machines. Keep TLS enabled. The Edges profile is independent of the stock app.
 3. Select the client's position above the diagram. For the diagram below, select **Top right**. The arrows show both paths to the same client. The seam between the two local screens belongs to macOS.
-4. **Adjust split** previews an offset on a side-by-side setup. Applying it changes the macOS arrangement. Confirm within 15 seconds or the app restores the previous position. You can also use macOS Displays. Choose **Standard grid** to return to ordinary routing.
+4. **Arrange** opens a draggable layout for two side-by-side displays. Choose **Done** to preview the change in macOS. Confirm within 15 seconds or the app restores the previous position. You can also use macOS Displays. Choose **Standard grid** to return to ordinary routing.
 
 ```text
 ┌────────────────┬─────────────┐
@@ -20,7 +20,15 @@ The macOS server uses the existing Deskflow protocol. No helper runs alongside t
                  └─────────────┘
 ```
 
-中文速查：在主窗口选择客户端所在的角落。两块本机屏幕继续由 macOS 管理，绿色屏幕表示另一台电脑。选择「调整分界」可预览主屏侧边的分配比例。按「应用」会改变 macOS 的屏幕排列，15 秒内未确认将自动恢复。选择「标准网格」可停用自动布局。退出新版再打开原版即可回退应用。保留过的显示器排列属于系统设置，须另行恢复。
+## Arranging the screens
+
+Drag a display vertically to set the shared edge. Drag the side column across the main display to change sides, or drag the upper display past the bottom of the main display to swap the stack. Hold Option to bypass snapping. Use arrow keys for fine adjustments, Shift for larger steps, Home for half and Escape to cancel a drag. The client tile is schematic. Only its overlap with the main display sets the active percentage. Positions are measured in logical display points.
+
+在主窗口点「调整布局」，上下拖动屏幕调整分界。将侧边屏幕拖过主屏中心可以换边。向下拖过主屏底部可以交换上下位置。按住 Option 可暂停吸附，方向键可以微调。点「完成」后，系统会临时改变显示器排列。15 秒内点「保留」才会保存。切换角落时服务端会重新连接。选择「标准网格」可停用自动布局。退出新版再打开原版即可回退应用。已经保存的排列属于系统设置，需要另行恢复。
+
+## Pointer latency
+
+The packet filter hands small frames to the socket in one write. Only an immediately preceding unsent absolute pointer position may be superseded. Peeking at the queue seals those bytes for the transport, including partial writes and TLS retries. Clicks, scrolling, relative motion, keyboard events and screen transitions preserve order. No rate cap, sleep, or artificial smoothing is added. macOS also gets a per-socket responsive data hint where supported. The network may ignore the hint. The client and protocol stay unchanged.
 
 ## Routing
 

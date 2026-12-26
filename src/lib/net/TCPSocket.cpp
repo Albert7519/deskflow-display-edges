@@ -137,6 +137,16 @@ uint32_t TCPSocket::read(void *buffer, uint32_t n)
 
 void TCPSocket::write(const void *buffer, uint32_t n)
 {
+  enqueue(buffer, n, false);
+}
+
+void TCPSocket::writePosition(const void *buffer, uint32_t n)
+{
+  enqueue(buffer, n, true);
+}
+
+void TCPSocket::enqueue(const void *buffer, uint32_t n, bool replaceable)
+{
   bool wasEmpty;
   {
     Lock lock(&m_mutex);
@@ -154,7 +164,7 @@ void TCPSocket::write(const void *buffer, uint32_t n)
 
     // copy data to the output buffer
     wasEmpty = (m_outputBuffer.getSize() == 0);
-    m_outputBuffer.write(buffer, n);
+    m_outputBuffer.write(buffer, n, replaceable);
 
     // there's data to write
     m_flushed = false;

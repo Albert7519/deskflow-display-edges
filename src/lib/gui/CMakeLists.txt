@@ -10,6 +10,8 @@ if(APPLE)
   set (platform_sources
     OSXHelpers.h
     OSXHelpers.mm
+    widgets/DisplayArrangement.h
+    widgets/DisplayArrangement.cpp
     widgets/EdgePanel.h
     widgets/EdgePanel.cpp
   )

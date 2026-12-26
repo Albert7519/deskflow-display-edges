@@ -8,6 +8,7 @@
 
 #include "../deskflow/MockEventQueue.h"
 #include "deskflow/AppUtil.h"
+#include "deskflow/PacketStreamFilter.h"
 #include "io/IStream.h"
 #include "server/ClientProxy1_0.h"
 #include "server/ClientProxy1_1.h"
@@ -53,8 +54,16 @@ public:
     return bytes;
   }
 
+  int positions = 0;
+  void writePosition(const void *buffer, uint32_t n) override
+  {
+    ++positions;
+    write(buffer, n);
+  }
+  int writes = 0;
   void write(const void *buffer, uint32_t n) override
   {
+    ++writes;
     m_buffer.append(static_cast<const char *>(buffer), n);
   }
 
@@ -151,6 +160,67 @@ void ClientProxyTests::initTestCase()
 {
   // the 1.8 constructor reads the keyboard layouts through AppUtil::instance()
   static TestAppUtil appUtil;
+}
+
+void ClientProxyTests::inputFrames()
+{
+  MockEventQueue events;
+  CapturingStream stream;
+  auto *frames = new PacketStreamFilter(&events, &stream, false);
+  auto proxy = makeProxy(8, frames, &events);
+  stream.take();
+  stream.writes = 0;
+  proxy->mouseMove(0x321, 0x123);
+  proxy->mouseDown(1);
+  proxy->mouseMove(0x322, 0x124);
+  proxy->mouseUp(1);
+  QCOMPARE(stream.writes, 4);
+  QCOMPARE(stream.positions, 2);
+  QCOMPARE(stream.take(), QByteArray::fromHex(
+      "00000008 444d4d56 03210123 00000005 444d444e 01 "
+      "00000008 444d4d56 03220124 00000005 444d5550 01"
+  ));
+  for (const int size : {0, 1, 127, 128, 129, 65537}) {
+    QByteArray data(size, 'x');
+    stream.writes = 0;
+    frames->write(data.constData(), size);
+    QCOMPARE(stream.writes, size <= 128 ? 1 : 2);
+    QCOMPARE(stream.take(), QByteArray::fromHex(QByteArray::number(size, 16).rightJustified(8, '0')) + data);
+  }
+}
+
+void ClientProxyTests::queuedPositions()
+{
+  StreamBuffer queue;
+  const auto push = [&](QByteArray frame, bool motion) {
+    queue.write(frame.constData(), frame.size(), motion);
+  };
+  const auto pending = [&] { return QByteArray(static_cast<const char *>(queue.peek(queue.getSize())), queue.getSize()); };
+
+  for (int i = 0; i < 1000; ++i)
+    push(QByteArray::number(i).rightJustified(4, '0'), true);
+  QCOMPARE(queue.getSize(), 4u);
+  push("down", false);
+  push("old1", true);
+  push("new1", true);
+  push("up", false);
+  push("old2", true);
+  push("new2", true);
+  const QByteArray original("0999downnew1upnew2");
+  QCOMPARE(pending(), original);
+  // A TLS transport can retry the previous peek without consuming any bytes.
+  push("tail", true);
+  QCOMPARE(pending(), original + "tail");
+  queue.pop(original.size() + 2);
+  push("next", true);
+  QCOMPARE(pending(), "ilnext");
+  queue.pop(queue.getSize());
+  // A position straddling a chunk must never overwrite adjacent bytes.
+  QByteArray prefix(4094, 'q');
+  push(prefix, false);
+  push("ABCD", true);
+  push("EFGH", true);
+  QCOMPARE(pending(), prefix + "ABCDEFGH");
 }
 
 // These formats are frozen because shipped third-party clients parse them byte

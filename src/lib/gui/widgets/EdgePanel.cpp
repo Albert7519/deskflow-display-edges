@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only WITH LicenseRef-OpenSSL-Exception
 #include "EdgePanel.h"
+#include "DisplayArrangement.h"
 #include "common/DisplayEdges.h"
 #include "common/I18N.h"
 #include "common/Settings.h"
@@ -7,14 +8,12 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <QApplication>
 #include <QComboBox>
-#include <QDialogButtonBox>
+#include <QDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPushButton>
 #include <QScreen>
-#include <QSlider>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <cmath>
@@ -51,14 +50,15 @@ struct Seam
   int index;
   CGDirectDisplayID mainId;
   int width;
+  int mainWidth;
 
-  bool matches(const std::optional<Seam> &now, int expectedY) const;
+  bool matches(const std::optional<Seam> &now, QPoint expected) const;
 };
 
-bool Seam::matches(const std::optional<Seam> &now, int expectedY) const
+bool Seam::matches(const std::optional<Seam> &now, QPoint expected) const
 {
-  return now && now->id == id && now->mainId == mainId && now->x == x && now->y == expectedY &&
-         now->height == height && now->laptopHeight == laptopHeight && now->width == width;
+  return now && now->id == id && now->mainId == mainId && now->x == expected.x() && now->y == expected.y() &&
+         now->mainWidth == mainWidth && now->height == height && now->laptopHeight == laptopHeight && now->width == width;
 }
 
 // The adjustable seam is intentionally limited to side-by-side displays.
@@ -75,23 +75,36 @@ std::optional<Seam> seam(const DisplayEdges &geometry, const QString &corner)
   auto other = ids[0] == main ? ids[1] : ids[0];
   const CGRect a = CGDisplayBounds(main);
   const CGRect b = CGDisplayBounds(other);
-  if ((corner.endsWith("E") ? CGRectGetMaxX(a) != b.origin.x : CGRectGetMaxX(b) != a.origin.x) ||
+  if ((CGRectGetMaxX(a) != b.origin.x && CGRectGetMaxX(b) != a.origin.x) ||
       a.origin.y != 0 || CGDisplayIsInMirrorSet(other))
     return {};
   for (int i = 0; i < 2; ++i) {
     if (geometry.displays[i].x.begin == b.origin.x && geometry.displays[i].y.begin == b.origin.y)
       return Seam{other, int(b.origin.x), int(b.origin.y), int(a.size.height), int(b.size.height), i,
-                  main, int(b.size.width)};
+                  main, int(b.size.width), int(a.size.width)};
   }
   return {};
 }
 
-bool moveDisplay(const Seam &s, int y, CGConfigureOption scope)
+void drawArrangement(DisplayCanvas *canvas, const Seam &s, const DisplayEdges &geometry, const QString &corner,
+                     const QString &peer, bool online)
+{
+  auto name = [&](int index, CGDirectDisplayID id) {
+    if (CGDisplayIsBuiltin(id))
+      return label("Built-in Display", "Mac 内屏");
+    return displayName(geometry.displays.at(index));
+  };
+  const int cut = corner.startsWith('N') ? s.y : s.y + s.laptopHeight;
+  canvas->showArrangement({{s.mainWidth, s.height}, {s.width, s.laptopHeight}, corner, cut},
+                          name(1 - s.index, s.mainId), name(s.index, s.id), peer, online);
+}
+
+bool moveDisplay(const Seam &s, QPoint origin, CGConfigureOption scope)
 {
   CGDisplayConfigRef changes = nullptr;
   if (CGBeginDisplayConfiguration(&changes) != kCGErrorSuccess)
     return false;
-  if (CGConfigureDisplayOrigin(changes, s.id, s.x, y) != kCGErrorSuccess) {
+  if (CGConfigureDisplayOrigin(changes, s.id, origin.x(), origin.y()) != kCGErrorSuccess) {
     CGCancelDisplayConfiguration(changes);
     return false;
   }
@@ -99,116 +112,7 @@ bool moveDisplay(const Seam &s, int y, CGConfigureOption scope)
 }
 } // namespace
 
-class EdgeDiagram final : public QWidget
-{
-public:
-  explicit EdgeDiagram(QWidget *parent) : QWidget(parent)
-  {
-    setFixedHeight(182);
-    setMinimumWidth(420);
-    setAccessibleName(label("Display arrangement", "屏幕排列"));
-  }
-
-  void setMap(const DisplayEdges &geometry, const QString &corner, const QString &peer, bool online)
-  {
-    m_geometry = geometry;
-    m_plan = geometry.plan(corner.toStdString());
-    m_peer = peer;
-    m_online = online;
-    update();
-  }
-
-protected:
-  void paintEvent(QPaintEvent *) override
-  {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const bool dark = palette().window().color().lightness() < 128;
-    const QColor ink(dark ? "#edf4ff" : "#142d45");
-    const QColor dim(dark ? "#b4c6d9" : "#415a72");
-    const QColor accent(dark ? "#54e4c0" : "#06795b");
-    const QColor base(dark ? "#19222c" : "#eef3f8");
-    p.setPen(Qt::NoPen);
-    p.setBrush(base);
-    p.drawRoundedRect(rect(), 11, 11);
-    if (m_geometry.displays.empty())
-      return;
-    QRectF world;
-    for (const auto &d : m_geometry.displays)
-      world |= ::rect(d);
-    if (m_plan)
-      world |= ::rect(m_plan->peer);
-    const qreal scale = std::min((width() - 28) / world.width(), (height() - 22) / world.height());
-    const auto point = [&](QPointF pos) { return (pos - world.center()) * scale + QRectF(rect()).center(); };
-    const auto draw = [&](const Display &display, QString name, QString info, bool remote) {
-      const auto r = ::rect(display);
-      const auto card = QRectF(point(r.topLeft()), point(r.bottomRight())).adjusted(3, 3, -3, -3);
-      if (card.width() < 5 || card.height() < 5)
-        return;
-      p.save();
-      p.setPen(QPen(remote ? accent : QColor(dark ? "#52799e" : "#9fb9cf"), 1.25,
-                    remote && !m_online ? Qt::DashLine : Qt::SolidLine));
-      p.setBrush(remote ? QColor(dark ? "#133e39" : "#ceefe5") : QColor(dark ? "#25384c" : "#ffffff"));
-      p.drawRoundedRect(card, 7, 7);
-      p.setClipRect(card);
-      auto f = font();
-      f.setPixelSize(card.height() < 28 ? 11 : 13);
-      f.setWeight(QFont::DemiBold);
-      p.setFont(f);
-      p.setPen(remote ? accent : ink);
-      const bool details = card.height() >= 49;
-      p.drawText(card.translated(0, details ? -9 : 0), Qt::AlignCenter,
-                 p.fontMetrics().elidedText(name, Qt::ElideMiddle, qMax(1, int(card.width()) - 10)));
-      if (details) {
-        f.setWeight(QFont::Normal);
-        f.setPixelSize(11);
-        p.setFont(f);
-        p.setPen(dim);
-        p.drawText(card.translated(0, 10), Qt::AlignCenter,
-                   p.fontMetrics().elidedText(info, Qt::ElideRight, qMax(1, int(card.width()) - 10)));
-      }
-      p.restore();
-    };
-    for (const auto &d : m_geometry.displays) {
-      const auto r = ::rect(d);
-      auto name = displayName(d);
-      if (name.startsWith("Built-in") || name == label("Mac display", "Mac 屏幕"))
-        name = label("Mac display", "Mac 内屏");
-      draw(d, name, QStringLiteral("%1 × %2").arg(r.width()).arg(r.height()), false);
-    }
-    if (!m_plan)
-      return;
-    draw(m_plan->peer, m_peer, m_online ? label("Connected", "已连接") : label("Client", "客户端"), true);
-    auto arrow = [&](QPointF center, int angle) {
-      p.save();
-      p.translate(point(center));
-      p.rotate(angle);
-      p.setBrush(accent);
-      p.setPen(Qt::NoPen);
-      p.drawEllipse(QPointF(), 9, 9);
-      p.setPen(QPen(base, 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-      p.drawLine(-5, 0, 5, 0);
-      for (int side : {-1, 1}) {
-        p.drawLine(5 * side, 0, 2 * side, 3);
-        p.drawLine(5 * side, 0, 2 * side, -3);
-      }
-      p.restore();
-    };
-    const auto remote = ::rect(m_plan->peer);
-    if (m_plan->horizontal)
-      arrow({m_plan->right ? remote.left() : remote.right(), remote.center().y()}, 0);
-    if (m_plan->vertical)
-      arrow({remote.center().x(), m_plan->top ? remote.bottom() : remote.top()}, 90);
-  }
-
-private:
-  DisplayEdges m_geometry;
-  std::optional<CornerPlan> m_plan;
-  QString m_peer;
-  bool m_online = false;
-};
-
-EdgePanel::EdgePanel(QWidget *parent, std::function<void()> restart) : QWidget(parent)
+EdgePanel::EdgePanel(QWidget *parent, std::function<void()> restart) : QWidget(parent), m_restart(std::move(restart))
 {
   auto layout = new QVBoxLayout(this);
   layout->setContentsMargins(4, 6, 4, 5);
@@ -229,23 +133,31 @@ EdgePanel::EdgePanel(QWidget *parent, std::function<void()> restart) : QWidget(p
   m_mode->setCurrentIndex(qMax(0, m_mode->findData(Settings::value(Settings::Server::DisplayCorner))));
   toolbar->addWidget(m_mode);
   toolbar->addStretch();
-  m_adjust = new QPushButton(label("Adjust split…", "调整分界…"), this);
+  m_adjust = new QPushButton(label("Arrange…", "调整布局…"), this);
+  m_adjust->setObjectName("arrangeButton");
+  m_adjust->setToolTip(label("Preview a new display arrangement before updating macOS.",
+                             "拖动屏幕预览新的位置，点「完成」后才会修改 macOS 显示器排列。"));
   toolbar->addWidget(m_adjust);
   layout->addLayout(toolbar);
-  m_map = new EdgeDiagram(this);
+  m_map = new DisplayCanvas(this, false);
+  m_map->setFixedHeight(202);
+  m_map->edit = [this] { m_adjust->click(); };
   layout->addWidget(m_map);
   m_hint = new QLabel(this);
   m_hint->setTextFormat(Qt::PlainText);
   m_hint->setWordWrap(true);
-  m_hint->setMinimumHeight(34);
+  m_hint->setAlignment(Qt::AlignCenter);
+  auto caption = font();
+  caption.setPixelSize(12);
+  m_hint->setFont(caption);
   layout->addWidget(m_hint);
   connect(m_adjust, &QPushButton::clicked, this, &EdgePanel::adjustSeam);
-  connect(m_mode, &QComboBox::activated, this, [this, restart](int) {
+  connect(m_mode, &QComboBox::activated, this, [this](int) {
     if (Settings::value(Settings::Server::DisplayCorner).toString() == m_mode->currentData().toString())
       return;
     Settings::setValue(Settings::Server::DisplayCorner, m_mode->currentData());
     refresh();
-    restart();
+    m_restart();
   });
   auto debounce = new QTimer(this);
   debounce->setSingleShot(true);
@@ -282,8 +194,12 @@ void EdgePanel::refresh()
   const auto geometry = primaryDisplayEdges();
   const auto plan = geometry.plan(corner.toStdString());
   m_mode->setEnabled(!peer.isEmpty());
-  m_adjust->setEnabled(seam(geometry, corner).has_value());
-  m_map->setMap(geometry, corner, peer, m_clients.contains(peer));
+  const auto pair = seam(geometry, corner);
+  m_adjust->setEnabled(pair.has_value());
+  if (pair && plan && plan->horizontal && plan->vertical && (pair->x > 0) == plan->right)
+    drawArrangement(m_map, *pair, geometry, corner, peer, m_clients.contains(peer));
+  else
+    m_map->showGrid(geometry, corner, peer, m_clients.contains(peer));
   if (peer.isEmpty()) {
     m_hint->setText(label("Pair one client to use automatic corners.", "配对一台客户端后，可开启自动跨屏布局。"));
   } else if (plan && plan->horizontal && plan->vertical) {
@@ -297,7 +213,7 @@ void EdgePanel::refresh()
     const auto end = plan->top ? label("top", "上") : label("bottom", "下");
     const auto screen = source == geometry.displays.end() ? label("Mac display", "本机屏幕") : displayName(*source);
     m_hint->setText(label("%1 · %2 edge, %3 %4%   /   Other display · %3 edge",
-                          "%1 %2侧的%3方 %4%  ·  另一块屏幕的%3边缘").arg(screen, side, end).arg(share));
+                          "从 %1 %2侧%3方 %4% 或另一块屏幕的%3边缘进入客户端").arg(screen, side, end).arg(share));
   } else if (plan) {
     const auto side = plan->vertical ? (plan->top ? label("top", "上") : label("bottom", "下"))
                                      : (plan->right ? label("right", "右") : label("left", "左"));
@@ -317,54 +233,99 @@ void EdgePanel::adjustSeam()
   if (!saved)
     return;
   const auto original = *saved;
-  const bool top = corner.startsWith("N");
-  QDialog dialog(this);
-  dialog.setWindowTitle(label("Adjust display split", "调整屏幕分界"));
-  dialog.setMinimumWidth(480);
+  QDialog dialog(window(), Qt::Sheet);
+  dialog.setObjectName("arrangeDisplays");
+  dialog.setWindowTitle(label("Screen layout", "屏幕布局"));
+  dialog.setWindowModality(Qt::WindowModal);
+  dialog.resize(684, 486);
   auto layout = new QVBoxLayout(&dialog);
-  auto diagram = new EdgeDiagram(&dialog);
-  layout->addWidget(diagram);
-  auto note = new QLabel(&dialog);
-  layout->addWidget(note);
-  auto row = new QHBoxLayout;
-  auto slider = new QSlider(Qt::Horizontal, &dialog);
-  slider->setAccessibleName(label("Client edge share", "客户端占主屏侧边比例"));
-  slider->setRange(10, 90);
-  const int distance = top ? original.y : original.height - original.y - original.laptopHeight;
-  slider->setValue(qRound(100.0 * distance / original.height));
-  row->addWidget(slider);
-  auto split = new QPushButton(label("Equal split", "均分"), &dialog);
-  split->setAutoDefault(false);
-  connect(split, &QPushButton::clicked, slider, [slider] { slider->setValue(50); });
-  row->addWidget(split);
-  layout->addLayout(row);
-  auto info = new QLabel(label("Applies to macOS Displays. The original position returns after 15 seconds unless kept.",
-                               "将改变 macOS 的显示器排列。若未确认保留，15 秒后会恢复原位置。"), &dialog);
+  layout->setContentsMargins(20, 18, 20, 18);
+  layout->setSpacing(0);
+  auto title = new QLabel(dialog.windowTitle(), &dialog);
+  auto heading = title->font();
+  heading.setPixelSize(18);
+  heading.setWeight(QFont::DemiBold);
+  title->setFont(heading);
+  auto header = new QHBoxLayout;
+  header->addWidget(title);
+  header->addStretch();
+  auto equal = new QPushButton(label("Split evenly", "均分边缘"), &dialog);
+  equal->setAutoDefault(false);
+  header->addWidget(equal);
+  layout->addLayout(header);
+  layout->addSpacing(3);
+  auto info = new QLabel(label("Drag displays to arrange them. Arrows show where the pointer crosses between computers.",
+                               "拖动屏幕调整位置，双向箭头标出跨电脑的入口。按住 Option 可暂停吸附。"), &dialog);
+  auto secondary = dialog.palette().windowText().color();
+  secondary.setAlpha(172);
+  auto muted = info->palette();
+  muted.setColor(QPalette::WindowText, secondary);
+  info->setPalette(muted);
   info->setWordWrap(true);
   layout->addWidget(info);
-  auto buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel, &dialog);
-  layout->addWidget(buttons);
-  connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, &dialog, &QDialog::accept);
-  connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-  const auto update = [&] {
-    int edge = qRound(original.height * slider->value() / 100.0);
-    int y = top ? edge : original.height - edge - original.laptopHeight;
-    geometry.displays[original.index].y = {y, y + original.laptopHeight};
-    const int local = std::min(100 - slider->value(), qRound(100.0 * original.laptopHeight / original.height));
-    const int gap = 100 - slider->value() - local;
-    auto text = label("Client   %1%     ·     Mac   %2%", "客户端占 %1%     ·     Mac 占 %2%")
-                    .arg(slider->value()).arg(local);
-    if (gap > 0)
-      text += label("     ·     No display   %1%", "     ·     无屏幕相邻 %1%").arg(gap);
-    note->setText(text);
-    diagram->setMap(geometry, corner, peerName(), m_clients.contains(peerName()));
+  layout->addSpacing(14);
+  auto canvas = new DisplayCanvas(&dialog, true);
+  canvas->setObjectName("arrangementCanvas");
+  layout->addWidget(canvas, 1);
+  layout->addSpacing(16);
+  auto actions = new QHBoxLayout;
+  actions->setSpacing(10);
+  auto note = new QLabel(&dialog);
+  note->setObjectName("splitNote");
+  note->setTextFormat(Qt::PlainText);
+  note->setIndent(0);
+  auto small = note->font();
+  small.setPixelSize(12);
+  note->setFont(small);
+  note->setPalette(muted);
+  actions->addWidget(note);
+  actions->addStretch(1);
+  auto cancel = new QPushButton(label("Cancel", "取消"), &dialog);
+  cancel->setAutoDefault(false);
+  auto done = new QPushButton(label("Done", "完成"), &dialog);
+  done->setObjectName("applyArrangement");
+  done->setDefault(true);
+  const bool dark = dialog.palette().window().color().lightness() < 128;
+  const auto buttons = QStringLiteral(
+      "QPushButton { border: none; border-radius: 8px; min-width: 68px; padding: 0 9px; "
+      "height: 31px; font-size: 13px; font-weight: 500; background: %1; }"
+      "QPushButton:hover { background: %2; } QPushButton:pressed { background: %3; }"
+      "QPushButton:focus { border: 1px solid #769af7; }"
+      "QPushButton:disabled { color: %4; background: transparent; }"
+  ).arg(dark ? "#36373c" : "#e4e6ec", dark ? "#44464d" : "#dce1ec", dark ? "#303138" : "#ced4df",
+        dark ? "#90939e" : "#737886");
+  equal->setStyleSheet(buttons);
+  cancel->setStyleSheet(buttons);
+  done->setStyleSheet(buttons + QStringLiteral(
+      "QPushButton { background: #3266de; color: white; font-weight: 600; }"
+      "QPushButton:hover { background: #4677ea; } QPushButton:pressed { background: #2752c0; }"
+  ));
+  actions->addWidget(cancel);
+  actions->addWidget(done);
+  layout->addLayout(actions);
+  canvas->changed = [&] {
+    const auto a = canvas->arrangement();
+    const auto side = a.right() ? label("Right", "右侧") : label("Left", "左侧");
+    const auto end = a.top() ? label("upper", "上部") : label("lower", "下部");
+    const int pct = a.share();
+    const auto value = pct > 0 && pct < 100
+        ? label("%1 edge  ·  %2 %3%", "主屏%1  ·  %2 %3% 通往客户端").arg(side, end).arg(pct)
+        : label("Single edge", "单边连接");
+    note->setText(value);
+    canvas->setAccessibleName(label("Display arrangement, ", "屏幕排列，") + value);
+    equal->setEnabled(a.cut != a.main.height() / 2);
   };
-  connect(slider, &QSlider::valueChanged, &dialog, update);
-  update();
+  drawArrangement(canvas, original, geometry, corner, peerName(), m_clients.contains(peerName()));
+  connect(equal, &QPushButton::clicked, canvas, &DisplayCanvas::centerSplit);
+  connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+  connect(done, &QPushButton::clicked, &dialog, &QDialog::accept);
+  canvas->setFocus();
   if (dialog.exec() != QDialog::Accepted)
     return;
-  const int y = geometry.displays[original.index].y.begin;
-  if (y == original.y)
+  const auto result = canvas->arrangement();
+  const auto target = result.origin();
+  const QPoint before(original.x, original.y);
+  if (target == before && result.corner == corner)
     return;
   auto failed = [&] {
     QMessageBox::warning(this, window()->windowTitle(),
@@ -372,7 +333,7 @@ void EdgePanel::adjustSeam()
                                "显示器排列已变化或调整失败。请在系统设置的「显示器」里核对后重试。"));
   };
   const auto current = seam(primaryDisplayEdges(), corner);
-  if (!original.matches(current, original.y) || !moveDisplay(original, y, kCGConfigureForSession)) {
+  if (!original.matches(current, before) || !moveDisplay(original, target, kCGConfigureForSession)) {
     failed();
     return;
   }
@@ -397,14 +358,18 @@ void EdgePanel::adjustSeam()
   confirm.exec();
   timer.stop();
   // A hotplug or a concurrent change in System Settings supersedes our preview.
-  if (!original.matches(seam(primaryDisplayEdges(), corner), y)) {
+  if (!original.matches(seam(primaryDisplayEdges(), result.corner), target)) {
     failed();
   } else if (confirm.clickedButton() == keep) {
-    if (!moveDisplay(original, y, kCGConfigurePermanently)) {
-      moveDisplay(original, original.y, kCGConfigureForSession);
+    if (!moveDisplay(original, target, kCGConfigurePermanently)) {
+      moveDisplay(original, before, kCGConfigureForSession);
       failed();
+    } else if (result.corner != corner) {
+      Settings::setValue(Settings::Server::DisplayCorner, result.corner);
+      m_mode->setCurrentIndex(m_mode->findData(result.corner));
+      m_restart();
     }
-  } else if (!moveDisplay(original, original.y, kCGConfigureForSession)) {
+  } else if (!moveDisplay(original, before, kCGConfigureForSession)) {
     failed();
   }
   refresh();

@@ -47,6 +47,7 @@ public:
   // IStream overrides
   uint32_t read(void *buffer, uint32_t n) override;
   void write(const void *buffer, uint32_t n) override;
+  void writePosition(const void *buffer, uint32_t n) override;
   void flush() override;
   void shutdownInput() override;
   void shutdownOutput() override;
@@ -132,6 +133,7 @@ private:
 
   void sendConnectionFailedEvent(const char *);
   void onConnected();
+  void enqueue(const void *buffer, uint32_t n, bool replaceable);
   void onInputShutdown();
   void onOutputShutdown();
   void onDisconnected();

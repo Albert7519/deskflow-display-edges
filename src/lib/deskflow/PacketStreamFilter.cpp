@@ -9,6 +9,7 @@
 #include "base/IEventQueue.h"
 #include "deskflow/ProtocolTypes.h"
 
+#include <array>
 #include <cstring>
 
 //
@@ -74,9 +75,26 @@ void PacketStreamFilter::write(const void *buffer, uint32_t count)
   length[1] = (uint8_t)((count >> 16) & 0xff);
   length[2] = (uint8_t)((count >> 8) & 0xff);
   length[3] = (uint8_t)(count & 0xff);
-  getStream()->write(length, sizeof(length));
+  // The writer thread can otherwise send the length on its own before
+  // the payload arrives. Queue a complete input frame with a single wakeup.
+  // No timer or batching across events, so button and key ordering stays intact.
+  constexpr uint32_t smallPayload = 128;
+  if (count <= smallPayload) {
+    std::array<uint8_t, sizeof(length) + smallPayload> packet;
+    std::memcpy(packet.data(), length, sizeof(length));
+    if (count)
+      std::memcpy(packet.data() + sizeof(length), buffer, count);
+    // Only DMMV is an absolute position. Never collapse relative deltas,
+    // buttons, wheel data, key events or screen crossings.
+    if (count == 8 && std::memcmp(buffer, kMsgDMouseMove, 4) == 0)
+      getStream()->writePosition(packet.data(), sizeof(length) + count);
+    else
+      getStream()->write(packet.data(), sizeof(length) + count);
+    return;
+  }
 
-  // write the payload
+  // Avoid another copy of large clipboard/file payloads.
+  getStream()->write(length, sizeof(length));
   getStream()->write(buffer, count);
 }
 

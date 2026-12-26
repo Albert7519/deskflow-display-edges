@@ -8,6 +8,7 @@
 #include "io/StreamBuffer.h"
 
 #include <assert.h>
+#include <cstring>
 
 //
 // StreamBuffer
@@ -24,6 +25,10 @@ const void *StreamBuffer::peek(uint32_t n)
   if (n == 0) {
     return nullptr;
   }
+
+  // A transport can retain these bytes for partial writes and TLS retries.
+  // Once exposed, the bytes are immutable even if nothing was popped yet.
+  m_replaceableTail = 0;
 
   // reserve space in first chunk
   auto head = m_chunks.begin();
@@ -42,6 +47,7 @@ const void *StreamBuffer::peek(uint32_t n)
 
 void StreamBuffer::pop(uint32_t n)
 {
+  m_replaceableTail = 0;
   // discard all chunks if n is greater than or equal to m_size
   if (n >= m_size) {
     m_size = 0;
@@ -69,7 +75,7 @@ void StreamBuffer::pop(uint32_t n)
   }
 }
 
-void StreamBuffer::write(const void *vdata, uint32_t n)
+void StreamBuffer::write(const void *vdata, uint32_t n, bool replaceable)
 {
   assert(vdata != nullptr);
 
@@ -77,6 +83,12 @@ void StreamBuffer::write(const void *vdata, uint32_t n)
   if (n == 0) {
     return;
   }
+  if (replaceable && m_replaceableTail == n && !m_chunks.empty() && m_chunks.back().size() >= n) {
+    auto &tail = m_chunks.back();
+    std::memcpy(tail.data() + tail.size() - n, vdata, n);
+    return;
+  }
+  m_replaceableTail = replaceable ? n : 0;
   m_size += n;
 
   // cast data to bytes

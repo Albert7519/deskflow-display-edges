@@ -53,6 +53,10 @@ public:
   */
   virtual void write(const void *buffer, uint32_t n) = 0;
 
+  // An absolute pointer position may supersede an immediately preceding
+  // position still queued locally. Streams without a queue just write it.
+  virtual void writePosition(const void *buffer, uint32_t n) { write(buffer, n); }
+
   //! Flush the stream
   /*!
   Waits until all buffered data has been written to the stream.

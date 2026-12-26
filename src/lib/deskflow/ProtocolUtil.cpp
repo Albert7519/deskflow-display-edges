@@ -116,6 +116,7 @@ void ProtocolUtil::vwritef(deskflow::IStream *stream, const char *fmt, uint32_t 
 
   // fill buffer
   std::vector<uint8_t> Buffer;
+  Buffer.reserve(size);
   writef(Buffer, fmt, args);
 
   try {

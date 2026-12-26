@@ -43,7 +43,8 @@ public:
   /*!
   Appends \c n bytes from \c data to the buffer.
   */
-  void write(const void *data, uint32_t n);
+  // Only an unobserved, contiguous tail of the same size is replaceable.
+  void write(const void *data, uint32_t n, bool replaceable = false);
 
   //@}
   //! @name accessors
@@ -66,4 +67,5 @@ private:
   ChunkList m_chunks;
   uint32_t m_size = 0;
   uint32_t m_headUsed = 0;
+  uint32_t m_replaceableTail = 0;
 };

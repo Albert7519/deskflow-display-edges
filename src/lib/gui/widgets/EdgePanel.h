@@ -3,7 +3,7 @@
 #include <QWidget>
 #include <functional>
 
-class EdgeDiagram;
+class DisplayCanvas;
 class QComboBox;
 class QPushButton;
 class QLabel;
@@ -21,6 +21,7 @@ private:
   QComboBox *m_mode;
   QPushButton *m_adjust;
   QLabel *m_hint;
-  EdgeDiagram *m_map;
+  DisplayCanvas *m_map;
+  std::function<void()> m_restart;
   QStringList m_clients;
 };

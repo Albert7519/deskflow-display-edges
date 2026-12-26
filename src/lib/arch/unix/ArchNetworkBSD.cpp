@@ -416,6 +416,12 @@ bool ArchNetworkBSD::setNoDelayOnSocket(ArchSocket s, bool noDelay)
     throwError(errno);
   }
 
+#if defined(__APPLE__) && defined(SO_NET_SERVICE_TYPE) && defined(NET_SERVICE_TYPE_RD)
+  // Hint interactive data on this socket only. Unsupported QoS must never
+  // prevent a connection. TCP_NODELAY above remains independent.
+  const int service = noDelay ? NET_SERVICE_TYPE_RD : NET_SERVICE_TYPE_BE;
+  (void)setsockopt(s->m_fd, SOL_SOCKET, SO_NET_SERVICE_TYPE, &service, sizeof(service));
+#endif
   return (oflag != 0);
 }
 
