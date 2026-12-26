@@ -18,8 +18,8 @@ public:
   void setClients(const QStringList &clients);
 
 private:
-  void adjustSeam();
-  QString peerName() const;
+  void adjustLayout(bool useSaved = false);
+  QStringList peers() const;
   QComboBox *m_mode;
   QPushButton *m_adjust;
   QLabel *m_hint;

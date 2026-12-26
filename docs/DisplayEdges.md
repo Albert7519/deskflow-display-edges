@@ -1,4 +1,4 @@
-# Deskflow Edges • macOS preview 0.3.0
+# Deskflow Edges • macOS preview 0.4.0
 
 This independent source preview is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
 It addresses the two-computer corner layout in [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
@@ -6,25 +6,14 @@ The macOS server uses the existing Deskflow protocol. No helper runs alongside t
 
 ## Quick start
 
-1. Keep the original Deskflow app. Quit it fully before starting the Edges server. macOS may request Accessibility for the new application.
-2. Pair one client in the normal server grid and verify fingerprints on both machines. Keep TLS enabled. The Edges profile is independent of the stock app.
-3. Select the client's position above the diagram. For the diagram below, select **Top right**. The arrows show both paths to the same client. The seam between the two local screens belongs to macOS.
-4. **Arrange** opens a draggable layout for two side-by-side displays. Choose **Done** to preview the change in macOS. Confirm within 15 seconds or the app restores the previous position. You can also use macOS Displays. Choose **Standard grid** to return to ordinary routing.
+1. Keep the original app, but quit it before launching Edges. Approve Accessibility only for a build you trust. The Edges configuration is separate.
+2. Configure the clients in the normal server grid. Keep TLS on and verify both fingerprints. The server reads the names configured in the GUI.
+3. Select **Arrange**. Drag each screen independently. A local tile represents one Mac display in logical points. A remote tile maps to its client's full reported desktop, even when the computer has several monitors. The white handles change the mapping size without changing resolution.
+4. The blue segments are shared edges between computers. Drag an arrow to move a boundary. Hold Option to bypass snapping. Arrow keys adjust a selected tile by one point and Shift increases the step to ten. Escape cancels the current drag. Undo, redo and reset operate on the draft. Use zoom to make space.
+5. A red overlay marks overlap. Make sure Mac displays remain connected to each other and every remote has a path back. A corner alone is insufficient. Done stays disabled until the geometry is valid.
+6. Choose **Done** to save. If local displays moved, confirm within 15 seconds. When only remote rectangles changed, macOS display positions remain untouched. Saving a changed map restarts the running server. Revisit **Free layout** to reuse a saved map when the screens match again.
 
-```text
-┌────────────────┬─────────────┐
-│                ↔   Client    │
-│   Mac main     ├──────↕──────┤
-│                │ Mac display │
-└────────────────┘             │
-                 └─────────────┘
-```
-
-## Arranging the screens
-
-Drag a display vertically to set the shared edge. Drag the side column across the main display to change sides, or drag the upper display past the bottom of the main display to swap the stack. Hold Option to bypass snapping. Use arrow keys for fine adjustments, Shift for larger steps, Home for half and Escape to cancel a drag. The client tile is schematic. Only its overlap with the main display sets the active percentage. Positions are measured in logical display points.
-
-在主窗口点「调整布局」，上下拖动屏幕调整分界。将侧边屏幕拖过主屏中心可以换边。向下拖过主屏底部可以交换上下位置。按住 Option 可暂停吸附，方向键可以微调。点「完成」后，系统会临时改变显示器排列。15 秒内点「保留」才会保存。切换角落时服务端会重新连接。选择「标准网格」可停用自动布局。退出新版再打开原版即可回退应用。已经保存的排列属于系统设置，需要另行恢复。
+点「调整布局…」后直接拖动任意屏幕。白色角点可调整远端映射大小，双向箭头可拖动分界。仅修改远端映射时直接保存，调整本地显示器位置时需在 15 秒内确认。红色表示有重叠。请让本机显示器彼此相连，所有远端屏幕也都要能沿相邻屏幕回到本机。可通过「标准网格」恢复普通路由。已经确认的本机位置仍由 macOS 保留。
 
 ## Pointer latency
 
@@ -32,13 +21,9 @@ The packet filter hands small frames to the socket in one write. Only an immedia
 
 ## Routing
 
-The core snapshots Core Graphics bounds in logical points at startup and after screen changes. It derives a vacant rectangle from the selected corner and builds two pairs of links in memory. Both the diagram and the router use the same geometry. The grid and external text files stay intact. Automatic routing takes precedence only for a host with exactly one configured peer.
+Free layout finds the intersection of each pair of touching sides in logical points. The intervals include the first point and exclude the last. The server caches the resulting directed contacts. Local-to-local transitions stay with macOS. When the pointer leaves a shared segment, the server maps its position onto the destination display, scales it to the remote resolution as needed and uses an inset on return to avoid bouncing back. Remote-to-remote paths are allowed. An offline intermediate computer can break a chain, in which case the server returns control to the Mac.
 
-A rightward crossing uses the rightmost display on the pointer's row. An upward crossing uses the topmost display in its column. Projecting just the crossing axis preserves positions along the shared edge. On return, the server maps the pointer onto the corresponding physical display with an inset. This avoids landing in empty space.
-
-At the inner corner a sideways move along a shared local row stays local. If a diagonal move crosses two client edges in one event, the server chooses the connected side with the larger movement component. Ties favor the horizontal direction. The return stays on the last visible point along the chosen edge.
-
-If no corner is available, a single built-in display uses its top or bottom edge. An external display uses its left or right edge. The two paths return when the layout permits. Clients with multiple displays still report a single rectangle. Enclosed holes, disjoint desktops, interleaved clients and arbitrary per-monitor grids are outside this preview. Display percentages refer to logical coordinates, not physical inches.
+The original corner presets remain available with one client. They derive a vacant rectangle from Core Graphics and can fall back to one edge if the laptop is docked. Select **Standard grid** to use the ordinary configured links. Free layout requires matching local rectangles and configured peer names. A mismatch falls back to the standard grid without overwriting the saved map.
 
 ## Advanced manual links
 

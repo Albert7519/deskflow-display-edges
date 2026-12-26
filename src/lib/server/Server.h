@@ -18,6 +18,7 @@
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
 #include "common/DisplayEdges.h"
+#include "common/ScreenLayout.h"
 
 #include <climits>
 #include <map>
@@ -377,6 +378,12 @@ private:
 
   // the Primary Computer Client
   void refreshDisplayEdges();
+  void useScreenMap(const deskflow::server::ScreenLayout &map);
+  BaseClientProxy *screenNeighbor(const BaseClientProxy *src, Direction side, int32_t &x, int32_t &y,
+                                  bool shortcut = false) const;
+  bool screenReachable(const BaseClientProxy *client) const;
+  deskflow::server::ScreenLayout m_screenMap;
+  QList<deskflow::server::Contact> m_contacts;
   const ServerConfig &links() const { return m_cornerLinks ? *m_cornerLinks : *m_config; }
 
   std::unique_ptr<ServerConfig> m_cornerLinks;

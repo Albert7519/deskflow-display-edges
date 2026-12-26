@@ -25,10 +25,8 @@
 #include "server/ClientProxyUnknown.h"
 #include "server/PrimaryClient.h"
 
-#ifdef _WIN32
 #include <algorithm>
 #include <array>
-#endif
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -577,11 +575,27 @@ void Server::mapToPixel(const BaseClientProxy *client, Direction dir, float f, i
 void Server::refreshDisplayEdges()
 {
   m_cornerLinks.reset();
+  useScreenMap({});
   m_displayEdges = {};
   const auto corner = Settings::value(Settings::Server::DisplayCorner).toString().toStdString();
   if (corner.empty() && !m_config->useDisplayEdges())
     return;
   auto geometry = primaryDisplayEdges();
+  if (corner == "free") {
+    QList<QRect> screens;
+    QStringList peers;
+    for (const auto &d : geometry.displays)
+      screens.append(QRect(d.x.begin, d.y.begin, d.x.end - d.x.begin, d.y.end - d.y.begin));
+    for (const auto &name : *m_config)
+      if (name != getName(m_primaryClient))
+        peers.append(QString::fromStdString(name));
+    if (auto map = ScreenLayout::load(Settings::value(Settings::Server::ScreenMap).toString(), screens, peers)) {
+      useScreenMap(*map);
+      LOG_INFO("Free layout: %d screens, %d shared edges", int(map->tiles.size()), int(m_contacts.size() / 2));
+      return;
+    }
+    LOG_INFO("Free layout does not match current screens, using the configured grid");
+  }
   const auto plan = geometry.plan(corner);
   if (plan) {
     const auto host = getName(m_primaryClient);
@@ -602,10 +616,103 @@ void Server::refreshDisplayEdges()
     m_displayEdges = std::move(geometry);
 }
 
+namespace {
+QPoint normalFor(Direction side)
+{
+  using enum Direction;
+  switch (side) {
+  case Left: return {-1, 0};
+  case Right: return {1, 0};
+  case Top: return {0, -1};
+  case Bottom: return {0, 1};
+  default: return {};
+  }
+}
+QRect shapeOf(const BaseClientProxy *c)
+{
+  int32_t x, y, w, h;
+  c->getShape(x, y, w, h);
+  return {x, y, w, h};
+}
+} // namespace
+
+void Server::useScreenMap(const ScreenLayout &map)
+{
+  m_screenMap = map;
+  m_contacts = map.contacts();
+}
+
+bool Server::screenReachable(const BaseClientProxy *client) const
+{
+  if (!client || client == m_primaryClient || m_contacts.empty())
+    return true;
+  QStringList offline;
+  for (const auto &tile : m_screenMap.tiles)
+    if (!tile.local() && m_clients.find(tile.peer.toStdString()) == m_clients.end())
+      offline << tile.peer;
+  return m_screenMap.connected(QString::fromStdString(getName(client)), offline);
+}
+
+// Use the actual display that contains the cursor, including inside edges
+// where a projection to the desktop bounding box would be ambiguous.
+BaseClientProxy *Server::screenNeighbor(const BaseClientProxy *src, Direction side, int32_t &x, int32_t &y,
+                                        bool shortcut) const
+{
+  const auto normal = normalFor(side);
+  const auto name = src == m_primaryClient ? QString() : QString::fromStdString(getName(src));
+  const auto shape = shapeOf(src);
+  if (!shape.isValid())
+    return nullptr;
+  for (const auto &edge : m_contacts) {
+    if (normal != edge.normal)
+      continue;
+    const auto &from = m_screenMap.tiles.at(edge.from);
+    const auto &to = m_screenMap.tiles.at(edge.to);
+    if (from.peer != name || to.peer == name)
+      continue;
+    const auto box = from.local() ? from.box : shape;
+    const int distance = normal.x() > 0 ? x - box.right() : normal.x() < 0 ? box.left() - x :
+                         normal.y() > 0 ? y - box.bottom() : box.top() - y;
+    const int zone = getJumpZoneSize(src);
+    if (!shortcut && from.local() && (!box.contains(x, y) || distance <= -zone))
+      continue;
+    const int tangent = ScreenLayout::coordinate(from, shape, normal, {x, y});
+    if (!shortcut && (tangent < edge.low || tangent >= edge.high))
+      continue;
+    BaseClientProxy *dst = m_primaryClient;
+    if (!to.local()) {
+      const auto it = m_clients.find(to.peer.toStdString());
+      if (it == m_clients.end())
+        continue;
+      dst = it->second;
+    }
+    if (shortcut)
+      return dst;
+    const auto target = shapeOf(dst);
+    if (!target.isValid())
+      continue;
+    const auto position = ScreenLayout::enter(to, target, normal, tangent,
+                                             std::max(getJumpZoneSize(dst), distance + zone - 1));
+    if (!target.contains(position))
+      continue;
+    x = position.x();
+    y = position.y();
+    return dst;
+  }
+  return nullptr;
+}
+
 bool Server::hasAnyNeighbor(const BaseClientProxy *client, Direction dir) const
 {
   assert(client != nullptr);
 
+  if (!m_contacts.empty()) {
+    const auto name = client == m_primaryClient ? QString() : QString::fromStdString(getName(client));
+    return std::any_of(m_contacts.begin(), m_contacts.end(), [&](const Contact &e) {
+      return e.normal == normalFor(dir) && m_screenMap.tiles.at(e.from).peer == name &&
+             m_screenMap.tiles.at(e.to).peer != name;
+    });
+  }
   return links().hasNeighbor(getName(client), dir);
 }
 
@@ -615,6 +722,8 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
 
   assert(src != nullptr);
 
+  if (!m_contacts.empty())
+    return screenNeighbor(src, dir, x, y, true);
   // get source computer name
   std::string srcName = getName(src);
   assert(!srcName.empty());
@@ -660,6 +769,8 @@ BaseClientProxy *Server::mapToNeighbor(BaseClientProxy *src, Direction srcSide, 
 
   assert(src != nullptr);
 
+  if (!m_contacts.empty())
+    return screenNeighbor(src, srcSide, x, y);
   // get the first neighbor
   BaseClientProxy *dst = getNeighbor(src, srcSide, x, y);
   if (dst == nullptr) {
@@ -848,7 +959,7 @@ bool Server::isSwitchOkay(
 
   // note if the switch direction has changed.  save the new
   // direction and computer if so.
-  bool isNewDirection = (dir != m_switchDir);
+  bool isNewDirection = (dir != m_switchDir) || (!m_contacts.empty() && m_switchComputer != newComputer);
   if (isNewDirection || m_switchComputer == nullptr) {
     m_switchDir = dir;
     m_switchComputer = newComputer;
@@ -1225,7 +1336,7 @@ void Server::handleShapeChanged(BaseClientProxy *client)
     m_primaryClient->reconfigure(getActivePrimarySides());
     if (client == m_active) {
       // Repositioning a display can put a stationary cursor on a new link.
-      if (m_cornerLinks) {
+      if (m_cornerLinks || !m_contacts.empty()) {
         m_xDelta = m_yDelta = m_xDelta2 = m_yDelta2 = 0;
         return;
       }
@@ -1713,6 +1824,30 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y, int32_t dx, int32_t dy)
   m_active->getShape(ax, ay, aw, ah);
   int32_t zoneSize = getJumpZoneSize(m_active);
 
+  if (!m_contacts.empty()) {
+    using enum Direction;
+    // A zero raw component matters when a diagonal desktop boundary
+    // clamps a purely horizontal/vertical gesture onto another screen.
+    const int mx = dx || dy ? dx : m_xDelta;
+    const int my = dx || dy ? dy : m_yDelta;
+    const Direction horizontal = mx > 0 ? Right : Left;
+    const Direction vertical = my > 0 ? Bottom : Top;
+    const bool verticalFirst = std::abs(int64_t(my)) > std::abs(int64_t(mx));
+    for (const auto side : {verticalFirst ? vertical : horizontal, verticalFirst ? horizontal : vertical}) {
+      if (side == horizontal ? !mx : !my)
+        continue;
+      int32_t tx = x, ty = y;
+      if (auto *dst = screenNeighbor(m_active, side, tx, ty)) {
+        if (!isSwitchOkay(dst, side, tx, ty, x, y))
+          return false;
+        switchComputer(dst, tx, ty, false);
+        return true;
+      }
+    }
+    noSwitch(x, y);
+    return false;
+  }
+
   // clamp position to computer
   int32_t xc = x;
   int32_t yc = y;
@@ -1941,7 +2076,19 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
     }
 
     // try to switch computer.  get the neighbor.
-    newComputer = mapToNeighbor(m_active, dir, m_x, m_y);
+    if (!m_contacts.empty() && m_x != xc && m_y != yc) {
+      const auto vertical = m_y < ay ? Top : Bottom;
+      const auto horizontal = dir;
+      if (std::abs(int64_t(dy)) > std::abs(int64_t(dx)))
+        dir = vertical;
+      newComputer = screenNeighbor(m_active, dir, m_x, m_y);
+      if (!newComputer) {
+        dir = dir == vertical ? horizontal : vertical;
+        newComputer = screenNeighbor(m_active, dir, m_x, m_y);
+      }
+    } else {
+      newComputer = mapToNeighbor(m_active, dir, m_x, m_y);
+    }
 
     // see if we should switch
     if (!isSwitchOkay(newComputer, dir, m_x, m_y, xc, yc)) {
@@ -2165,6 +2312,11 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
     m_activeSaver = nullptr;
   }
 
+  // A disconnected middle client must not strand the pointer farther down a chain.
+  if (!m_contacts.empty() && m_active && m_active != client && !m_activeSaver && !screenReachable(m_active)) {
+    const auto home = m_screenMap.tiles.front().box.center();
+    switchComputer(m_primaryClient, home.x(), home.y(), false);
+  }
   // tell primary client about the active sides
   m_primaryClient->reconfigure(getActivePrimarySides());
 }

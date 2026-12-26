@@ -16,6 +16,8 @@ add_library(common STATIC
   Coordinate.h
   DisplayEdges.cpp
   DisplayEdges.h
+  ScreenLayout.cpp
+  ScreenLayout.h
   Enums.h
   ExitCodes.h
   Hotkey.cpp

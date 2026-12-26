@@ -21,7 +21,7 @@ app=Deskflow.app
 info=$app/Contents/Info.plist
 plutil -replace CFBundleIdentifier -string com.github.albert7519.deskflowedges "$info"
 plutil -insert CFBundleDisplayName -string "Deskflow Edges" "$info"
-plutil -replace CFBundleShortVersionString -string "0.3.0" "$info"
+plutil -replace CFBundleShortVersionString -string "0.4.0" "$info"
 plutil -replace CFBundleName -string "Deskflow Edges" "$info"
 # Homebrew installs QtSvg outside the QtBase prefix. Provide a local rpath lookup.
 mkdir lib

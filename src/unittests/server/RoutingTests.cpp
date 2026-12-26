@@ -67,6 +67,141 @@ private Q_SLOTS:
   void initTestCase() { arch.init(); }
 #endif
 
+  void geometryAndPersistence()
+  {
+    using enum ScreenLayout::Issue;
+    ScreenLayout map{{Tile{{}, {0, 0, 2048, 1152}}, Tile{{}, {2048, 576, 1470, 956}},
+                      Tile{"A", {2048, 0, 1470, 576}}, Tile{"B", {-1200, -300, 1200, 960}}}};
+    QCOMPARE(map.issue(), None);
+    auto saved = ScreenLayout::load(map.encode(), map.localBoxes(), {"B", "A"});
+    QVERIFY(saved && *saved == map);
+    QVERIFY(!ScreenLayout::load(map.encode(), map.localBoxes(), {"A", "Z"}));
+    QVERIFY(!ScreenLayout::load(map.encode(), {{0,0,500,500}}, {"A", "B"}));
+    QVERIFY(!ScreenLayout::load("[[]]", map.localBoxes(), {"A", "B"}));
+    map.tiles[3].box.translate(1, 0);
+    QCOMPARE(map.issue(), Overlap);
+    map.tiles[3].box.moveTopLeft({-1200, -960});
+    QCOMPARE(map.issue(), Gap);
+    map.tiles[3].box.moveTopLeft({-1200, -959});
+    QCOMPARE(map.issue(), None);
+    map.tiles[1].box.translate(0, 700);
+    QCOMPARE(map.issue(), LocalGap);
+    for (auto &t : map.tiles)
+      t.box.translate(100, 210);
+    QCOMPARE(map.normalized().tiles[0].box.topLeft(), QPoint());
+  }
+
+  void freeEdges()
+  {
+    QTemporaryDir dir;
+    Settings::setSettingsFile(dir.filePath("test.conf"));
+    MockEventQueue events;
+    Config grid(&events);
+    for (auto name : {"Host", "A", "B"})
+      QVERIFY(grid.addComputer(name));
+    grid.addOption("", kOptionClipboardSharing, 0);
+    Endpoint host("Host", 1600, 1000), a("A", 1200, 800), b("B", 1200, 1200);
+    Server server(grid, &host, &events);
+    auto remove = qScopeGuard([&] { server.removeClient(&a); server.removeClient(&b); });
+    QVERIFY(server.addClient(&a));
+    const ScreenLayout map{{Tile{{}, {0, 0, 1600, 1000}}, Tile{"A", {1600, 0, 600, 400}},
+                            Tile{"B", {1600, 400, 600, 600}}}};
+    server.useScreenMap(map);
+    QVERIFY(!server.onMouseMovePrimary(1599, 400, 1, 0));
+    QVERIFY(server.addClient(&b));
+    for (int y = 0; y < 1000; ++y) {
+      QVERIFY(server.onMouseMovePrimary(1599, y, 1, 0));
+      QCOMPARE(server.m_active, y < 400 ? &a : &b);
+      server.onMouseMoveSecondary(-1, 0);
+      QCOMPARE(server.m_active, &host);
+      QCOMPARE(host.lastY, y);
+      QCOMPARE(host.lastX, 1598);
+    }
+    QVERIFY(server.onMouseMovePrimary(1599, 399, 1, 0));
+    server.onMouseMoveSecondary(32, 1);
+    QCOMPARE(server.m_active, &b);
+    QCOMPARE(b.lastY, 0);
+    server.onMouseMoveSecondary(-100, 0);
+    QCOMPARE(server.m_active, &host);
+    QCOMPARE(host.lastY, 400);
+
+    // Stacked, then a chain of two clients on the opposite side.
+    server.useScreenMap({{Tile{{}, {0, 0, 1600, 1000}}, Tile{"A", {300, -400, 600, 400}},
+                          Tile{"B", {300, -1000, 600, 600}}}});
+    QVERIFY(!server.onMouseMovePrimary(299, 0, 0, -1));
+    QVERIFY(server.onMouseMovePrimary(300, 0, 0, -1));
+    QCOMPARE(a.lastY, 799);
+    server.onMouseMoveSecondary(0, -800);
+    QCOMPARE(server.m_active, &b);
+    QVERIFY(server.screenReachable(&b));
+    server.onMouseMoveSecondary(0, 1);
+    QCOMPARE(server.m_active, &a);
+    server.onMouseMoveSecondary(0, 800);
+    QCOMPARE(server.m_active, &host);
+    QCOMPARE(host.lastY, 1);
+    QVERIFY(server.onMouseMovePrimary(405, 0, 0, -1));
+    server.onMouseMoveSecondary(0, -800);
+    QCOMPARE(server.m_active, &b);
+    server.removeClient(&a);
+    QVERIFY(!server.screenReachable(&b));
+    server.forceLeaveClient(&a);
+    QCOMPARE(server.m_active, &host);
+  }
+
+  void allFourSides()
+  {
+    QTemporaryDir dir;
+    Settings::setSettingsFile(dir.filePath("test.conf"));
+    MockEventQueue events;
+    Config grid(&events);
+    QVERIFY(grid.addComputer("Host"));
+    QVERIFY(grid.addComputer("Remote"));
+    grid.addOption("", kOptionClipboardSharing, 0);
+    Endpoint host("Host", 1440, 900), remote("Remote", 1920, 1080);
+    Server server(grid, &host, &events);
+    QVERIFY(server.addClient(&remote));
+    auto remove = qScopeGuard([&] { server.removeClient(&remote); });
+    for (QPoint n : {QPoint(1,0), QPoint(-1,0), QPoint(0,1), QPoint(0,-1)}) {
+      QRect remoteBox(n.x() * 1440, n.y() * 900, 1440, 900);
+      server.useScreenMap({{Tile{{}, {0,0,1440,900}}, Tile{"Remote", remoteBox}}});
+      const QPoint start(n.x() ? (n.x() > 0 ? 1439 : 0) : 610, n.y() ? (n.y() > 0 ? 899 : 0) : 430);
+      QVERIFY(server.onMouseMovePrimary(start.x(), start.y(), n.x(), n.y()));
+      QCOMPARE(server.m_active, &remote);
+      server.onMouseMoveSecondary(-n.x(), -n.y());
+      QCOMPARE(server.m_active, &host);
+      QCOMPARE(QPoint(host.lastX, host.lastY), start - n);
+    }
+  }
+
+  void insideCorner()
+  {
+    QTemporaryDir dir;
+    Settings::setSettingsFile(dir.filePath("test.conf"));
+    MockEventQueue events;
+    Config grid(&events);
+    QVERIFY(grid.addComputer("Host"));
+    QVERIFY(grid.addComputer("Remote"));
+    grid.addOption("", kOptionClipboardSharing, 0);
+    Endpoint host("Host", 3518, 1532), remote("Remote", 2560, 1600);
+    Server server(grid, &host, &events);
+    QVERIFY(server.addClient(&remote));
+    auto remove = qScopeGuard([&] { server.removeClient(&remote); });
+    server.useScreenMap({{Tile{{}, {0,0,2048,1152}}, Tile{{}, {2048,576,1470,956}},
+                          Tile{"Remote", {2048,0,1470,576}}}});
+    QVERIFY(!server.onMouseMovePrimary(2047, 576, 1, 0));
+    QVERIFY(!server.onMouseMovePrimary(2048, 576, 1, 0));
+    QVERIFY(!server.onMouseMovePrimary(2047, 575, 0, -1));
+    QVERIFY(server.onMouseMovePrimary(2047, 575, 1, 0));
+    server.onMouseMoveSecondary(-3, 0);
+    QCOMPARE(host.lastX, 2045);
+    QCOMPARE(host.lastY, 575);
+    QVERIFY(server.onMouseMovePrimary(2765, 576, 0, -1));
+    QCOMPARE(remote.lastY, 1599);
+    server.onMouseMoveSecondary(0, 1);
+    QCOMPARE(host.lastX, 2765);
+    QCOMPARE(host.lastY, 577);
+  }
+
   void roundTrip()
   {
     QTemporaryDir dir;

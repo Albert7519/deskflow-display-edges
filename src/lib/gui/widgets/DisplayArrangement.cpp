@@ -9,7 +9,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QScreen>
+#include <array>
+#include <QKeySequence>
 #include <cmath>
 
 using namespace deskflow::server;
@@ -18,11 +19,6 @@ namespace {
 QString text(const char *en, const char *zh)
 {
   return QString::fromUtf8(I18N::currentLanguage().startsWith("zh") ? zh : en);
-}
-
-QRectF bounds(const Display &d)
-{
-  return {double(d.x.begin), double(d.y.begin), double(d.x.end - d.x.begin), double(d.y.end - d.y.begin)};
 }
 
 // Vector waves mark each device without reading a desktop image. Cache just
@@ -56,7 +52,7 @@ QImage makeSurface(QColor base, QColor glow, QColor edge, double phase)
   return image;
 }
 
-const QImage &surface(DisplayCanvas::Screen screen)
+const QImage &surface(int screen)
 {
   static const std::array<QImage, 3> art = {
       makeSurface("#162345", "#345bcd", "#96ddff", 0),
@@ -87,134 +83,62 @@ void connection(QPainter &p, QPointF point, bool vertical, bool online, bool com
 }
 } // namespace
 
-QPoint DisplayArrangement::origin() const
-{
-  return {right() ? main.width() : -other.width(), top() ? cut : cut - other.height()};
-}
-
-int DisplayArrangement::boundedCut(int proposed, int snap) const
-{
-  const int height = main.height();
-  const int margin = std::max(1, qRound(height * .10));
-  int nearest = proposed;
-  int distance = snap + 1;
-  // The middle, thirds and flush alignment of the two local displays.
-  for (int stop : {height / 2, height / 3, (2 * height) / 3, top() ? height - other.height() : other.height()}) {
-    if (std::abs(stop - proposed) < distance) {
-      nearest = stop;
-      distance = std::abs(stop - proposed);
-    }
-  }
-  return std::clamp(nearest, margin, height - margin);
-}
-
-std::array<QRectF, 3> DisplayArrangement::screens() const
-{
-  // Keep a screen-shaped client tile as the usable edge changes. Only the
-  // portion touching the main screen forms a link. Deskflow maps its full range.
-  const int height = std::max(qRound(other.width() * 0.625), top() ? cut : main.height() - cut);
-  return {QRectF(QPoint(), main), QRectF(origin(), other),
-          QRectF(origin().x(), top() ? cut - height : cut, other.width(), height)};
-}
-
 DisplayCanvas::DisplayCanvas(QWidget *parent, bool editable) : QWidget(parent), m_editor(editable)
 {
-  setMinimumSize(editable ? QSize(460, 255) : QSize(360, 156));
+  setMinimumSize(editable ? QSize(480, 290) : QSize(348, 156));
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
   setAccessibleName(text("Display arrangement", "屏幕排列"));
   setMouseTracking(true);
-  if (editable) {
-    setFocusPolicy(Qt::StrongFocus);
-    setAccessibleDescription(text("Drag a display, or use the arrow keys. Home centers the split.",
-                                  "拖动屏幕或按方向键微调。按 Home 键均分。"));
-  }
+  setFocusPolicy(editable ? Qt::StrongFocus : Qt::NoFocus);
+  setCursor(editable ? Qt::ArrowCursor : Qt::PointingHandCursor);
 }
 
-void DisplayCanvas::showArrangement(
-    DisplayArrangement layout, const QString &name, const QString &otherName, const QString &peer, bool online
-)
+void DisplayCanvas::showLayout(Layout layout, const QStringList &names, const QStringList &online)
 {
-  m_layout = layout;
-  m_name = name;
-  m_otherName = otherName;
-  m_peer = peer;
+  m_layout = m_initial = std::move(layout);
+  m_names = names;
   m_online = online;
-  m_grid = {};
-  m_plan.reset();
-  setCursor(m_editor ? Qt::ArrowCursor : Qt::PointingHandCursor);
+  m_undo.clear();
+  m_redo.clear();
+  m_hover = m_drag = m_selected = -1;
+  if (m_editor && !m_layout.tiles.isEmpty())
+    m_selected = m_layout.tiles.size() - 1;
   notify();
-}
-
-void DisplayCanvas::showGrid(const DisplayEdges &geometry, const QString &corner, const QString &peer, bool online)
-{
-  m_grid = geometry;
-  m_layout = {};
-  m_plan = geometry.plan(corner.toStdString());
-  m_peer = peer;
-  m_online = online;
-  unsetCursor();
-  update();
-}
-
-QRectF DisplayCanvas::View::map(QRectF r) const
-{
-  return {r.topLeft() * scale + offset, r.size() * scale};
 }
 
 DisplayCanvas::View DisplayCanvas::view() const
 {
-  QRectF world;
-  if (m_layout.main.isValid()) {
-    for (auto frame : m_layout.screens())
-      world |= frame;
-  } else {
-    for (const auto &d : m_grid.displays)
-      world |= bounds(d);
-    if (m_plan)
-      world |= bounds(m_plan->peer);
-  }
-  if (world.isEmpty())
+  if (dragging())
+    return m_initialView;
+  const QRectF b(m_layout.bounds());
+  if (!b.isValid())
     return {1, {}};
-  const int margin = m_editor ? 31 : 14;
-  const qreal scale = std::min((width() - 2 * margin) / world.width(), (height() - 2 * margin) / world.height());
-  if (m_drag == None) {
-    QPointF offset = QRectF(rect()).center() - world.center() * scale;
-    if (m_editor && m_layout.main.isValid()) {
-      // Keep the main screen fixed as far as the canvas allows.
-      const auto anchor = height() * .5 - m_layout.main.height() * .5 * scale;
-      const auto space = std::max(0.0, (height() - world.height() * scale) * .5 - 10);
-      offset.setY(std::clamp(anchor, offset.y() - space, offset.y() + space));
-    }
-    return {scale, offset};
-  }
-
-  // Preserve the grabbed pixel while dragging. Recenter only on release.
-  auto result = m_initialView;
-  if (m_layout.right() != m_start.right())
-    result.offset.setX(width() * .5 - world.center().x() * result.scale);
-  if (m_drag == Main)
-    result.offset.ry() -= (m_layout.cut - m_start.cut) * result.scale;
-  const auto box = result.map(world);
-  if (box.top() < 10)
-    result.offset.ry() += 10 - box.top();
-  else if (box.bottom() > height() - 10)
-    result.offset.ry() -= box.bottom() - (height() - 10);
-  return result;
+  const auto scale = .01 * m_zoom * std::min((width() - (m_editor ? 108. : 52.)) / b.width(),
+                              (height() - (m_editor ? 88. : 32.)) / b.height());
+  return {scale, QPointF(width() / 2., height() / 2.) - b.center() * scale};
 }
 
-QRectF DisplayCanvas::screenRect(Screen screen) const
+QRectF DisplayCanvas::screenRect(int index) const
 {
-  if (!m_layout.main.isValid() || screen == None)
-    return {};
-  return view().map(m_layout.screens().at(screen));
+  return view().map(m_layout.tiles.at(index).box);
 }
 
-void DisplayCanvas::drawScreen(QPainter &p, QRectF box, Screen screen, const QString &name, bool active) const
+static std::array<QPointF, 4> handles(QRectF box)
 {
+  box.adjust(3, 3, -3, -3);
+  return {box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()};
+}
+
+void DisplayCanvas::drawScreen(QPainter &p, QRectF box, int index, bool active) const
+{
+  const auto &tile = m_layout.tiles.at(index);
+  const auto name = m_names.value(index);
+  const bool peer = !tile.local();
+  const bool online = m_online.contains(tile.peer);
+  const int screen = peer ? 2 : index == 0 ? 0 : 1;
   if (box.width() < 12 || box.height() < 12)
     return;
   p.save();
-  const bool peer = screen == Peer;
   const auto frame = box.adjusted(2, 2, -2, -2);
   const qreal radius = m_editor ? 9 : 6;
   QPainterPath clip;
@@ -228,7 +152,7 @@ void DisplayCanvas::drawScreen(QPainter &p, QRectF box, Screen screen, const QSt
   p.save();
   p.setClipPath(clip);
   p.drawImage(frame, surface(screen));
-  if (peer && !m_online)
+  if (peer && !online)
     p.fillRect(frame, QColor(20, 22, 35, 115));
   if (frame.width() > 45 && frame.height() > 18) {
     const bool large = m_editor && frame.width() > 138 && frame.height() > 73;
@@ -250,11 +174,11 @@ void DisplayCanvas::drawScreen(QPainter &p, QRectF box, Screen screen, const QSt
       p.setFont(f);
       QString detail;
       if (peer) {
-        detail = m_online ? text("Connected", "已连接") : text("Offline", "离线");
+        detail = online ? text("Connected", "已连接") : text("Offline", "离线");
         p.setPen(Qt::NoPen);
-        p.setBrush(m_online ? QColor("#66f4bb") : QColor("#c9cfdd"));
+        p.setBrush(online ? QColor("#66f4bb") : QColor("#c9cfdd"));
         p.drawEllipse(QPointF(x + 3, top + (large ? 31 : 27)), 3, 3);
-      } else if (screen == Main) {
+      } else if (screen == 0) {
         detail = text("Main display", "主显示器");
       } else {
         detail = text("Extended display", "扩展显示器");
@@ -284,112 +208,194 @@ void DisplayCanvas::paintEvent(QPaintEvent *)
     for (int y = height() / 2 % 16 + 8; y < height()-7; y += 16)
       p.drawEllipse(QPointF(x,y), .76, .76);
   }
-  if (!m_layout.main.isValid()) {
-    for (const auto &d : m_grid.displays) {
-      const auto box = bounds(d);
-      auto name = text("Mac display", "Mac 屏幕");
-      for (auto *s : QGuiApplication::screens()) {
-        if (s->geometry().topLeft() == box.topLeft())
-          name = s->name();
-      }
-      drawScreen(p, view().map(box), box.topLeft().isNull() ? Main : Other, name, false);
+  const auto transform = view();
+  const auto &tiles = m_layout.tiles;
+  p.setClipRect(rect());
+  for (int i = 0; i < tiles.size(); ++i) {
+    if (m_drag != i)
+      drawScreen(p, transform.map(tiles[i].box), i, i == m_selected || i == m_hover);
+  }
+  if (dragging())
+    drawScreen(p, screenRect(m_drag), m_drag, true);
+
+  for (const auto &e : m_layout.contacts()) {
+    const auto &a = tiles[e.from], &b = tiles[e.to];
+    if (e.from > e.to || a.peer == b.peer)
+      continue;
+    const bool online = (a.local() || m_online.contains(a.peer)) && (b.local() || m_online.contains(b.peer));
+    const auto box = transform.map(a.box);
+    const qreal x = e.normal.x() > 0 ? box.right() : box.left();
+    const qreal y = e.normal.y() > 0 ? box.bottom() : box.top();
+    auto point = [&](qreal t) {
+      return e.vertical() ? QPointF(x, transform.offset.y() + t * transform.scale)
+                          : QPointF(transform.offset.x() + t * transform.scale, y);
+    };
+    p.setPen(QPen(online ? QColor("#8edfec") : QColor("#a7adbc"), m_editor ? 2.4 : 1.6, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(point(e.low), point(e.high));
+    if ((e.high - e.low) * transform.scale > 22.)
+      connection(p, point((e.low + e.high) * .5), !e.vertical(), online, !m_editor);
+  }
+  if (!m_editor)
+    return;
+  for (int i = 0; i < tiles.size(); ++i) {
+    for (int j = 0; j < i; ++j) {
+      auto overlap = tiles[i].box.intersected(tiles[j].box);
+      if (!overlap.isEmpty())
+        p.fillRect(transform.map(overlap), QColor(255, 72, 74, 120));
     }
-    if (m_plan)
-      drawScreen(p, view().map(bounds(m_plan->peer)), Peer, m_peer, false);
-    return;
   }
-
-  const auto selected = m_drag != None ? m_drag : m_hover;
-  auto draw = [&](Screen screen) {
-    const auto name = screen == Main ? m_name : (screen == Peer ? m_peer : m_otherName);
-    drawScreen(p, screenRect(screen), screen, name, m_editor && screen == selected);
-  };
-  for (auto screen : {Main, Other, Peer}) {
-    if (screen != selected)
-      draw(screen);
+  if (m_selected >= 0) {
+    const auto box = screenRect(m_selected);
+    if (!tiles[m_selected].local()) {
+      p.setBrush(QColor("#ffffff"));
+      p.setPen(QPen(QColor("#41527a"), 1));
+      for (auto point : handles(box))
+        p.drawEllipse(point, 4, 4);
+    }
+    if (dragging()) {
+      const auto &r = tiles[m_selected].box;
+      for (int i = 0; i < tiles.size(); ++i) {
+        if (i == m_selected)
+          continue;
+        const auto &other = tiles[i].box;
+        p.setPen(QPen(QColor(dark ? "#bcdeff" : "#3474a6"), 1, Qt::DashLine));
+        if (!m_boundary || m_boundary->vertical()) {
+          for (int v : {r.x(), r.x() + r.width()}) {
+            if (v == other.x() || v == other.x() + other.width()) {
+              const auto a = transform.offset.x() + v * transform.scale;
+              p.drawLine(QPointF(a, 6), QPointF(a, height() - 6));
+            }
+          }
+        }
+        if (m_boundary && m_boundary->vertical())
+          continue;
+        for (int v : {r.y(), r.y() + r.height()}) {
+          if (v == other.y() || v == other.y() + other.height()) {
+            const auto a = transform.offset.y() + v * transform.scale;
+            p.drawLine(QPointF(6, a), QPointF(width() - 6, a));
+          }
+        }
+      }
+    }
   }
-  if (selected != None)
-    draw(selected);
-
-  const auto main = screenRect(Main);
-  const auto peer = screenRect(Peer);
-  const auto shared = main.intersected(QRectF(main.x(), peer.y(), main.width(), peer.height()));
-  const qreal x = m_layout.right() ? main.right() : main.left();
-  const qreal y = m_layout.top() ? peer.bottom() : peer.top();
-  if (m_drag != None) {
-    p.setPen(QPen(QColor("#b3edff"), 1.2, Qt::DashLine));
-    p.drawLine(QPointF(main.left(), y), QPointF(main.right(), y));
-    p.setPen(QPen(QColor("#152243"), 1.4));
-    p.setBrush(QColor("#d4f7ff"));
-    p.drawEllipse(QPointF(x, y), 4, 4);
-  }
-  if (shared.height() > 9)
-    connection(p, {x, shared.center().y()}, false, m_online, !m_editor);
-  connection(p, {peer.center().x(), y}, true, m_online, !m_editor);
 }
 
-DisplayCanvas::Screen DisplayCanvas::hit(QPointF point) const
+void DisplayCanvas::setZoom(int percent)
 {
-  for (auto screen : {Main, Other, Peer}) {
-    if (screenRect(screen).contains(point))
-      return screen;
-  }
-  return None;
-}
-
-void DisplayCanvas::hover(Screen screen)
-{
-  if (m_hover == screen)
-    return;
-  m_hover = screen;
-  setCursor(screen == None ? Qt::ArrowCursor : Qt::OpenHandCursor);
+  m_zoom = std::clamp(percent, 35, 100);
   update();
+}
+
+std::optional<Contact> DisplayCanvas::boundary(QPointF point) const
+{
+  const auto v = view();
+  for (const auto &e : m_layout.contacts()) {
+    const auto &a = m_layout.tiles.at(e.from);
+    const auto &b = m_layout.tiles.at(e.to);
+    if (e.from > e.to || a.peer == b.peer || (e.high - e.low) * v.scale <= 22)
+      continue;
+    const auto r = v.map(a.box);
+    const auto mid = (e.low + e.high) * v.scale * .5;
+    const auto center = e.vertical() ? QPointF(e.normal.x() > 0 ? r.right() : r.left(), v.offset.y() + mid)
+                                     : QPointF(v.offset.x() + mid, e.normal.y() > 0 ? r.bottom() : r.top());
+    if ((point - center).manhattanLength() < 15)
+      return e;
+  }
+  return {};
+}
+
+// Slide a shared border as one edit. A remote mapping can stretch, while
+// physical displays keep their dimensions and only change position.
+void DisplayCanvas::shiftBoundary(QPoint delta, int threshold)
+{
+  const auto &e = *m_boundary;
+  const bool x = e.vertical();
+  const int sign = x ? e.normal.x() : e.normal.y();
+  const auto first = m_start.tiles.at(e.from).box;
+  const int base = x ? (sign > 0 ? first.right() + 1 : first.left())
+                     : (sign > 0 ? first.bottom() + 1 : first.top());
+  int shift = x ? delta.x() : delta.y();
+  int best = threshold + 1;
+  const int raw = shift;
+  for (const auto &tile : m_start.tiles) {
+    const int lo = x ? tile.box.left() : tile.box.top();
+    const int size = x ? tile.box.width() : tile.box.height();
+    for (int mark : {lo, lo + size / 3, lo + size / 2, lo + size * 2 / 3, lo + size}) {
+      const int distance = std::abs(mark - base - raw);
+      if (distance < best) {
+        best = distance;
+        shift = mark - base;
+      }
+    }
+  }
+  m_layout = m_start;
+  for (int index : {e.from, e.to}) {
+    const auto &t = m_start.tiles.at(index);
+    if (t.local())
+      continue;
+    const int length = x ? t.box.width() : t.box.height();
+    const int limit = std::max(0, length - 160);
+    shift = ((index == e.from ? sign : -sign) > 0) ? std::max(shift, -limit) : std::min(shift, limit);
+  }
+  for (int index : {e.from, e.to}) {
+    auto &t = m_layout.tiles[index];
+    const bool far = (index == e.from ? sign : -sign) > 0;
+    if (t.local())
+      t.box.translate(x ? shift : 0, x ? 0 : shift);
+    else if (x)
+      t.box.adjust(far ? 0 : shift, 0, far ? shift : 0, 0);
+    else
+      t.box.adjust(0, far ? 0 : shift, 0, far ? shift : 0);
+  }
+}
+
+int DisplayCanvas::hit(QPointF pos) const
+{
+  if (m_selected >= 0 && screenRect(m_selected).contains(pos))
+    return m_selected;
+  for (int i = m_layout.tiles.size() - 1; i >= 0; --i)
+    if (screenRect(i).contains(pos))
+      return i;
+  return -1;
+}
+
+int DisplayCanvas::grip(QPointF point) const
+{
+  if (m_selected < 0 || m_layout.tiles.at(m_selected).local())
+    return -1;
+  int i = 0;
+  for (const auto &corner : handles(screenRect(m_selected))) {
+    if ((corner - point).manhattanLength() < 12)
+      return i;
+    ++i;
+  }
+  return -1;
 }
 
 void DisplayCanvas::mousePressEvent(QMouseEvent *e)
 {
-  if (e->button() != Qt::LeftButton || !m_layout.main.isValid())
+  if (e->button() != Qt::LeftButton || dragging())
     return;
-  if (!m_editor)
+  if (!m_editor) {
+    if (edit)
+      edit();
     return;
-  const auto screen = hit(e->position());
-  if (screen == None)
-    return;
-  m_initialView = view();
-  m_start = m_layout;
-  m_press = e->position();
-  m_drag = m_selected = screen;
-  m_moved = false;
-  setCursor(Qt::ClosedHandCursor);
-  update();
-}
-
-void DisplayCanvas::drag(QPointF point, Qt::KeyboardModifiers mods)
-{
-  const auto delta = point - m_press;
-  if (!m_moved && delta.manhattanLength() < 2)
-    return;
-  m_moved = true;
-  const int height = m_start.main.height();
-  const auto main = m_initialView.map(m_start.screens().at(Main));
-  const qreal scale = m_initialView.scale;
-  int cut = m_start.cut + qRound(delta.y() / scale) * (m_drag == Main ? -1 : 1);
-
-  // Drag the side column across the main display to flip sides. A deliberate
-  // overshoot past the far edge exchanges the upper and lower screens.
-  if (m_drag != Main) {
-    const auto x = point.x() - main.center().x();
-    if (std::abs(x) > 10)
-      m_layout.corner[1] = x > 0 ? 'E' : 'W';
-    const bool upper = (m_drag == Peer) == m_start.top();
-    const int beyond = qRound(23 / scale);
-    const bool swap = upper ? cut > height + beyond : cut < -beyond;
-    m_layout.corner[0] = m_start.top() != swap ? 'N' : 'S';
-    if (swap)
-      cut = height - m_start.cut;
   }
-  const int snap = mods.testFlag(Qt::AltModifier) ? 0 : qRound(4 / scale);
-  m_layout.cut = m_layout.boundedCut(cut, snap);
+  m_handle = grip(e->position());
+  m_boundary = m_handle < 0 ? boundary(e->position()) : std::nullopt;
+  if (m_boundary)
+    m_selected = m_layout.tiles.at(m_boundary->from).local() ? m_boundary->to : m_boundary->from;
+  else if (m_handle == -1)
+    m_selected = hit(e->position());
+  if (m_selected >= 0) {
+    m_initialView = view();
+    m_start = m_layout;
+    m_press = e->position();
+    m_drag = m_selected;
+    m_moved = false;
+    if (m_handle < 0 && !m_boundary)
+      setCursor(Qt::ClosedHandCursor);
+  }
   notify();
 }
 
@@ -397,71 +403,199 @@ void DisplayCanvas::mouseMoveEvent(QMouseEvent *e)
 {
   if (!m_editor)
     return;
-  if (m_drag != None)
+  if (dragging()) {
     drag(e->position(), e->modifiers());
-  else
-    hover(hit(e->position()));
+    return;
+  }
+  const int h = grip(e->position());
+  if (const auto edge = boundary(e->position()); h < 0 && edge) {
+    setCursor(edge->vertical() ? Qt::SplitHCursor : Qt::SplitVCursor);
+    return;
+  }
+  m_hover = hit(e->position());
+  setCursor(h >= 0 ? (h == 0 || h == 3 ? Qt::SizeFDiagCursor : Qt::SizeBDiagCursor)
+                   : m_hover >= 0 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+  update();
+}
+
+void DisplayCanvas::drag(QPointF pos, Qt::KeyboardModifiers mods)
+{
+  const auto distance = pos - m_press;
+  if (!m_moved && distance.manhattanLength() < 2.)
+    return;
+  m_moved = true;
+  const QPoint delta = (distance / m_initialView.scale).toPoint();
+  const auto original = m_start.tiles.at(m_drag).box;
+  const int threshold = mods.testFlag(Qt::AltModifier) ? 0 : qRound(9 / m_initialView.scale);
+  if (m_boundary) {
+    shiftBoundary(delta, threshold);
+    notify();
+    return;
+  }
+  auto adjust = [&](int start, int length, int shift, bool horizontal, bool near) {
+    int a = start, b = start + length;
+    const bool resize = m_handle >= 0;
+    const int minimum = std::min(180, length);
+    if (!resize) {
+      a += shift;
+      b += shift;
+    } else if (near) {
+      a = std::clamp(a + shift, b - 32768, b - minimum);
+    } else {
+      b = std::clamp(b + shift, a + minimum, a + 32768);
+    }
+    int best = threshold + 1, correction = 0;
+    auto trySnap = [&](int value) {
+      if (std::abs(value) < best) {
+        best = std::abs(value);
+        correction = value;
+      }
+    };
+    for (int i = 0; i < m_start.tiles.size(); ++i) {
+      if (i == m_drag)
+        continue;
+      const auto r = m_start.tiles.at(i).box;
+      const int lo = horizontal ? r.left() : r.top();
+      const int hi = lo + (horizontal ? r.width() : r.height());
+      for (const int v : {lo, hi, (lo + hi) / 2}) {
+        if (!resize || near)
+          trySnap(v - a);
+        if (!resize || !near)
+          trySnap(v - b);
+      }
+      if (!resize)
+        trySnap((lo + hi - a - b) / 2);
+    }
+    if (!resize || near)
+      a += correction;
+    if (!resize || !near)
+      b += correction;
+    if (resize && near)
+      a = std::clamp(a, b - 32768, b - minimum);
+    if (resize && !near)
+      b = std::clamp(b, a + minimum, a + 32768);
+    return std::pair{a, b - a};
+  };
+  auto [x, w] = adjust(original.x(), original.width(), delta.x(), true, m_handle == 0 || m_handle == 2);
+  auto [y, h] = adjust(original.y(), original.height(), delta.y(), false, m_handle < 2);
+  m_layout.tiles[m_drag].box = QRect(x, y, w, h);
+  notify();
 }
 
 void DisplayCanvas::mouseReleaseEvent(QMouseEvent *e)
 {
-  if (e->button() != Qt::LeftButton)
-    return;
-  if (!m_editor && m_layout.main.isValid() && rect().contains(e->position().toPoint()) && edit) {
-    edit();
-    return;
+  if (e->button() == Qt::LeftButton && dragging()) {
+    drag(e->position(), e->modifiers());
+    finish(false);
   }
-  if (m_drag == None)
-    return;
-  drag(e->position(), e->modifiers());
-  finish(false);
-  hover(hit(e->position()));
-}
-
-void DisplayCanvas::leaveEvent(QEvent *)
-{
-  if (m_editor && m_drag == None)
-    hover(None);
 }
 
 void DisplayCanvas::finish(bool cancel)
 {
+  if (!dragging())
+    return;
   if (cancel)
     m_layout = m_start;
-  m_drag = m_hover = None;
+  else
+    remember(m_start);
+  m_boundary.reset();
+  m_hover = m_drag = m_handle = -1;
   setCursor(Qt::ArrowCursor);
   notify();
 }
 
+void DisplayCanvas::remember(const Layout &before)
+{
+  if (m_layout != before) {
+    if (m_undo.size() >= 100)
+      m_undo.removeFirst();
+    m_undo.append(before);
+    m_redo.clear();
+  }
+}
+
+void DisplayCanvas::undo()
+{
+  if (dragging() || !canUndo())
+    return;
+  m_redo.append(m_layout);
+  m_layout = m_undo.takeLast();
+  notify();
+}
+
+void DisplayCanvas::redo()
+{
+  if (dragging() || !canRedo())
+    return;
+  m_undo.append(m_layout);
+  m_layout = m_redo.takeLast();
+  notify();
+}
+
+void DisplayCanvas::reset()
+{
+  if (dragging())
+    return;
+  auto before = m_layout;
+  m_layout = m_initial;
+  remember(before);
+  notify();
+}
+
+void DisplayCanvas::lineUp(bool vertical)
+{
+  if (dragging())
+    return;
+  auto before = m_layout;
+  QPoint start;
+  for (auto &t : m_layout.tiles) {
+    t.box.moveTopLeft(start);
+    start += vertical ? QPoint(0, t.box.height()) : QPoint(t.box.width(), 0);
+  }
+  remember(before);
+  notify();
+}
+
+void DisplayCanvas::leaveEvent(QEvent *)
+{
+  m_hover = -1;
+  update();
+}
+
+bool DisplayCanvas::focusNextPrevChild(bool next)
+{
+  if (!m_editor || m_layout.tiles.empty() || dragging())
+    return QWidget::focusNextPrevChild(next);
+  const int index = m_selected + (next ? 1 : -1);
+  if (index < 0 || index >= m_layout.tiles.size())
+    return QWidget::focusNextPrevChild(next);
+  m_selected = index;
+  notify();
+  return true;
+}
+
 void DisplayCanvas::keyPressEvent(QKeyEvent *e)
 {
-  if (!m_editor || !m_layout.main.isValid())
-    return QWidget::keyPressEvent(e);
-  if (m_drag != None) {
+  if (dragging()) {
     if (e->key() == Qt::Key_Escape)
       finish(true);
     return;
   }
-  const int step = e->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
-  if (e->key() == Qt::Key_Home)
-    return centerSplit();
-  if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Down) {
-    const auto direction = e->key() == Qt::Key_Up ? -1 : 1;
-    m_layout.cut = m_layout.boundedCut(m_layout.cut + direction * (m_selected == Main ? -step : step), 0);
-  } else if (e->key() == Qt::Key_Left || e->key() == Qt::Key_Right) {
-    m_layout.corner[1] = (e->key() == Qt::Key_Right) != (m_selected == Main) ? 'E' : 'W';
-  } else {
-    return QWidget::keyPressEvent(e);
-  }
-  notify();
-}
-
-void DisplayCanvas::centerSplit()
-{
-  if (!m_layout.main.isValid())
+  if (e->matches(QKeySequence::Undo))
+    return undo();
+  if (e->matches(QKeySequence::Redo))
+    return redo();
+  if (m_selected >= 0 && e->key() >= Qt::Key_Left && e->key() <= Qt::Key_Down) {
+    const auto before = m_layout;
+    const int step = e->modifiers().testFlag(Qt::ShiftModifier) ? 10 : 1;
+    const int x = int(e->key() == Qt::Key_Right) - int(e->key() == Qt::Key_Left);
+    const int y = int(e->key() == Qt::Key_Down) - int(e->key() == Qt::Key_Up);
+    m_layout.tiles[m_selected].box.translate(step * x, step * y);
+    remember(before);
+    notify();
     return;
-  m_layout.cut = m_layout.main.height() / 2;
-  notify();
+  }
+  QWidget::keyPressEvent(e);
 }
 
 void DisplayCanvas::notify()
