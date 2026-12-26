@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace deskflow::server {
@@ -51,10 +52,25 @@ struct Edges
   }
 };
 
+struct CornerPlan
+{
+  Display desktop;
+  Display peer;
+  bool right;
+  bool top;
+  bool horizontal;
+  bool vertical;
+};
+
 class DisplayEdges
 {
 public:
   std::vector<Display> displays;
+  bool laptopOnly = false;
+
+  // Return the vacant corner bounded by two adjacent screens. A single
+  // reachable side is retained when the laptop is docked or disconnected.
+  std::optional<CornerPlan> plan(std::string_view corner) const;
 
   std::optional<Edges> row(int32_t y) const { return scan(y, &Display::y, &Display::x); }
   std::optional<Edges> column(int32_t x) const { return scan(x, &Display::x, &Display::y); }

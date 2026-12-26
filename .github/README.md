@@ -1,6 +1,6 @@
 # Deskflow Display Edges
 
-Experimental macOS server branch based on Deskflow 1.27.0. [Build, configure and test the L-shaped layout](../docs/DisplayEdges.md). The feature is opt-in. The upstream project and its download links are described below.
+macOS preview 0.2 based on Deskflow 1.27.0. Choose a corner in the server window to follow the local display arrangement. [Build, configure and test the L-shaped layout](../docs/DisplayEdges.md). The feature is opt-in. The upstream project and its download links are described below.
 
 ---
 

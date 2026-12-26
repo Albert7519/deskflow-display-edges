@@ -13,6 +13,8 @@ add_library(common STATIC
   Action.cpp
   Action.h
   Coordinate.h
+  DisplayEdges.cpp
+  DisplayEdges.h
   Enums.h
   ExitCodes.h
   Hotkey.cpp
@@ -42,3 +44,7 @@ target_include_directories(common
     $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src/lib>
     $<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/src/lib>
 )
+
+if(APPLE)
+  target_link_libraries(common PUBLIC "-framework CoreGraphics")
+endif()

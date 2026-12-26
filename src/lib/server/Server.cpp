@@ -214,7 +214,7 @@ bool Server::setConfig(const ServerConfig &config)
   closeClients(config);
 
   // Cache geometry outside the high-frequency input path.
-  m_displayEdges = config.useDisplayEdges() ? primaryDisplayEdges() : DisplayEdges{};
+  refreshDisplayEdges();
   // cut over
   processOptions();
 
@@ -576,11 +576,39 @@ void Server::mapToPixel(const BaseClientProxy *client, Direction dir, float f, i
   }
 }
 
+void Server::refreshDisplayEdges()
+{
+  m_cornerLinks.reset();
+  m_displayEdges = {};
+  const auto corner = Settings::value(Settings::Server::DisplayCorner).toString().toStdString();
+  if (corner.empty() && !m_config->useDisplayEdges())
+    return;
+  auto geometry = primaryDisplayEdges();
+  const auto plan = geometry.plan(corner);
+  if (plan) {
+    const auto host = getName(m_primaryClient);
+    std::vector<std::string> peers;
+    for (const auto &name : *m_config) {
+      if (name != host)
+        peers.push_back(name);
+    }
+    if (peers.size() == 1) {
+      auto routes = std::make_unique<ServerConfig>(m_events);
+      if (routes->connectCorner(*plan, host, peers.front())) {
+        m_cornerLinks = std::move(routes);
+        LOG_INFO("Display Edges %s: %s", corner.c_str(), plan->horizontal && plan->vertical ? "two paths" : "one path");
+      }
+    }
+  }
+  if ((m_config->useDisplayEdges() || m_cornerLinks) && geometry.displays.size() > 1)
+    m_displayEdges = std::move(geometry);
+}
+
 bool Server::hasAnyNeighbor(const BaseClientProxy *client, Direction dir) const
 {
   assert(client != nullptr);
 
-  return m_config->hasNeighbor(getName(client), dir);
+  return links().hasNeighbor(getName(client), dir);
 }
 
 BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, int32_t &x, int32_t &y) const
@@ -600,7 +628,7 @@ BaseClientProxy *Server::getNeighbor(const BaseClientProxy *src, Direction dir, 
   // search for the closest neighbor that exists in direction dir
   float tTmp;
   for (;;) {
-    std::string dstName(m_config->getNeighbor(srcName, dir, t, &tTmp));
+    std::string dstName(links().getNeighbor(srcName, dir, t, &tTmp));
 
     // if nothing in that direction then return nullptr. if the
     // destination is the source then we can make no more
@@ -777,22 +805,22 @@ void Server::avoidJumpZone(const BaseClientProxy *dst, Direction dir, int32_t &x
   switch (dir) {
     using enum Direction;
   case Left:
-    if (!m_config->getNeighbor(dstName, Right, t, nullptr).empty() && x > dx + dw - 1 - z)
+    if (!links().getNeighbor(dstName, Right, t, nullptr).empty() && x > dx + dw - 1 - z)
       x = dx + dw - 1 - z;
     break;
 
   case Right:
-    if (!m_config->getNeighbor(dstName, Left, t, nullptr).empty() && x < dx + z)
+    if (!links().getNeighbor(dstName, Left, t, nullptr).empty() && x < dx + z)
       x = dx + z;
     break;
 
   case Top:
-    if (!m_config->getNeighbor(dstName, Bottom, t, nullptr).empty() && y > dy + dh - 1 - z)
+    if (!links().getNeighbor(dstName, Bottom, t, nullptr).empty() && y > dy + dh - 1 - z)
       y = dy + dh - 1 - z;
     break;
 
   case Bottom:
-    if (!m_config->getNeighbor(dstName, Top, t, nullptr).empty() && y < dy + z)
+    if (!links().getNeighbor(dstName, Top, t, nullptr).empty() && y < dy + z)
       y = dy + z;
     break;
 
@@ -925,6 +953,16 @@ void Server::armSwitchTwoTap(int32_t x, int32_t y)
       if (tapZone < m_switchTwoTapZone) {
         tapZone = m_switchTwoTapZone;
       }
+      if (m_active == m_primaryClient && !m_displayEdges.displays.empty()) {
+        const auto row = m_displayEdges.row(y);
+        const auto column = m_displayEdges.column(x);
+        if (!row || !column)
+          return;
+        ax = row->low.begin;
+        aw = row->high.end - ax;
+        ay = column->low.begin;
+        ah = column->high.end - ay;
+      }
       if (x >= ax + tapZone && x < ax + aw - tapZone && y >= ay + tapZone && y < ay + ah - tapZone) {
         // win32 can generate bogus mouse events that appear to
         // move in the opposite direction that the mouse actually
@@ -1005,6 +1043,17 @@ uint32_t Server::getCorner(const BaseClientProxy *client, int32_t x, int32_t y, 
   int32_t aw;
   int32_t ah;
   client->getShape(ax, ay, aw, ah);
+
+  if (client == m_primaryClient && !m_displayEdges.displays.empty()) {
+    const auto row = m_displayEdges.row(y);
+    const auto column = m_displayEdges.column(x);
+    if (row && column) {
+      ax = row->low.begin;
+      aw = row->high.end - ax;
+      ay = column->low.begin;
+      ah = column->high.end - ay;
+    }
+  }
 
   // check for x,y on the left or right
   int32_t xSide;
@@ -1173,8 +1222,9 @@ void Server::handleShapeChanged(BaseClientProxy *client)
 
   // handle resolution change to primary computer
   if (client == m_primaryClient) {
-    if (m_config->useDisplayEdges())
-      m_displayEdges = primaryDisplayEdges();
+    stopSwitch();
+    refreshDisplayEdges();
+    m_primaryClient->reconfigure(getActivePrimarySides());
     if (client == m_active) {
       onMouseMovePrimary(m_x, m_y);
     } else {

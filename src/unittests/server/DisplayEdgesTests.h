@@ -8,5 +8,7 @@ private Q_SLOTS:
   void concaveDesktop();
   void negativeOrigins();
   void missingAndMirroredDisplays();
+  void cornerRouting();
+  void docking();
   void configuration();
 };

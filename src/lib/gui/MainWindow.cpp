@@ -53,6 +53,7 @@
 
 #if defined(Q_OS_MACOS)
 #include <ApplicationServices/ApplicationServices.h>
+#include "widgets/EdgePanel.h"
 #endif
 
 using namespace deskflow::gui;
@@ -82,6 +83,13 @@ MainWindow::MainWindow()
       m_networkMonitor{new NetworkMonitor(this)}
 {
   ui->setupUi(this);
+#ifdef Q_OS_MACOS
+  m_edges = new EdgePanel(ui->topLevelWidget, [this] {
+    if (m_coreProcess.isStarted())
+      m_coreProcess.restart();
+  });
+  ui->topLevelWidget->layout()->addWidget(m_edges);
+#endif
 
   setWindowIcon(QIcon::fromTheme(kRevFqdnName));
 
@@ -159,8 +167,8 @@ MainWindow::MainWindow()
   restoreWindow();
 
 #ifdef Q_OS_MACOS
-  // Route native quits (Cmd+Q / Apple menu Quit / Dock "Quit") to the usual close-to-tray decision instead.
-  installQuitHandler([this] { return !maybeHideToTray(); });
+  // Only the red window button should hide to the tray. Quit must release the server.
+  installQuitHandler([] { return true; });
 #endif
 }
 MainWindow::~MainWindow()
@@ -372,6 +380,9 @@ void MainWindow::settingsChanged(const QString &key)
 void MainWindow::serverConfigSaving()
 {
   m_serverConfig.commit();
+#ifdef Q_OS_MACOS
+  m_edges->refresh();
+#endif
 }
 
 void MainWindow::trayIconActivated(QSystemTrayIcon::ActivationReason reason)
@@ -527,6 +538,11 @@ void MainWindow::updateModeControls()
   const bool isServer = mode == Settings::CoreMode::Server;
   const bool isClient = mode == Settings::CoreMode::Client;
 
+#ifdef Q_OS_MACOS
+  m_edges->setVisible(isServer);
+  if (isServer)
+    m_edges->refresh();
+#endif
   ui->serverOptions->setVisible(isServer);
   ui->clientOptions->setVisible(isClient);
   ui->lblNoMode->setVisible(!isServer && !isClient);
@@ -614,6 +630,9 @@ void MainWindow::serverConnectionConfigureClient(const QString &clientName)
     m_coreProcess.restart();
   }
   m_serverConfigDialogVisible = false;
+#ifdef Q_OS_MACOS
+  m_edges->refresh();
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -703,6 +722,9 @@ void MainWindow::applyConfig()
     setWindowTitle(kAppName);
   }
 
+#ifdef Q_OS_MACOS
+  setWindowTitle(QStringLiteral("Deskflow Edges"));
+#endif
   if (const auto host = Settings::value(Settings::Client::RemoteHost).toString(); !host.isEmpty())
     ui->lineHostname->setText(host);
 
@@ -1086,8 +1108,12 @@ void MainWindow::showConfigureServer(const QString &message)
 {
   ServerConfigDialog dialog(this, serverConfig());
   dialog.message(message);
-  if ((dialog.exec() == QDialog::Accepted) && m_coreProcess.isStarted()) {
-    m_coreProcess.restart();
+  if (dialog.exec() == QDialog::Accepted) {
+#ifdef Q_OS_MACOS
+    m_edges->refresh();
+#endif
+    if (m_coreProcess.isStarted())
+      m_coreProcess.restart();
   }
 }
 
@@ -1203,6 +1229,9 @@ bool MainWindow::generateCertificate()
 
 void MainWindow::serverClientsChanged(const QStringList &clients)
 {
+#ifdef Q_OS_MACOS
+  m_edges->setClients(clients);
+#endif
   if (m_coreProcess.mode() != CoreMode::Server || !m_coreProcess.isStarted())
     return;
   m_statusBar->setServerClients(clients);

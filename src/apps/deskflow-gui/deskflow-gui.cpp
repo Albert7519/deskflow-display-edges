@@ -18,6 +18,13 @@
 #include "gui/StyleUtils.h"
 
 #include <QApplication>
+#include <QDesktopServices>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QVBoxLayout>
+#include <QDir>
+#include <QPushButton>
+#include <QTimer>
 #include <QCommandLineParser>
 #include <QLocalSocket>
 #include <QMessageBox>
@@ -62,7 +69,18 @@ int main(int argc, char *argv[])
   QCoreApplication::setOrganizationDomain(kOrgDomain); // used in prefix, can't be a url
   QGuiApplication::setDesktopFileName(kRevFqdnName);
 
+#ifdef Q_OS_MACOS
+  // The desktop core inherits these paths. Keep the stock app independent.
+  const auto profile = QDir::homePath() + QStringLiteral("/Library/Application Support/Deskflow Edges");
+  if (qEnvironmentVariableIsEmpty("XDG_CONFIG_HOME"))
+    qputenv("XDG_CONFIG_HOME", profile.toUtf8());
+  if (qEnvironmentVariableIsEmpty("XDG_STATE_HOME"))
+    qputenv("XDG_STATE_HOME", profile.toUtf8());
+#endif
   QApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+  app.setApplicationDisplayName(QStringLiteral("Deskflow Edges"));
+#endif
 
   // Ensure the I18N object is made before strings
   QTextStream(stdout) << "initial language: " << I18N::currentLanguage() << '\n';
@@ -95,6 +113,12 @@ int main(int argc, char *argv[])
     return s_exitSuccess;
   }
 
+#ifdef Q_OS_MACOS
+  // Keep the original server available while approving the new bundle.
+  if (!checkMacAssistiveDevices())
+    return 1;
+#endif
+
   const auto shmId = QStringLiteral("%1-gui").arg(kAppId);
   // Create a shared memory segment with a unique key
   // This is to prevent a new instance from running if one is already running
@@ -104,6 +128,34 @@ int main(int argc, char *argv[])
   // This can happen if the previous instance was killed or crashed
   if (sharedMemory.attach())
     sharedMemory.detach();
+
+#if defined(Q_OS_MACOS)
+  if (sharedMemory.attach()) {
+    sharedMemory.detach();
+    // Both variants share one desktop server. Do not start two cores.
+    const bool zh = I18N::currentLanguage().startsWith("zh");
+    QDialog wait;
+    wait.setWindowTitle("Deskflow Edges");
+    auto layout = new QVBoxLayout(&wait);
+    layout->setContentsMargins(24, 18, 24, 18);
+    auto note = new QLabel(zh ? "Deskflow 正在运行。退出原版后，预览版会自动启动。"
+                              : "Quit the running copy of Deskflow to continue.", &wait);
+    layout->addWidget(note);
+    auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &wait);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &wait, &QDialog::reject);
+    layout->addWidget(buttons);
+    QTimer poll;
+    QObject::connect(&poll, &QTimer::timeout, &wait, [&] {
+      if (!sharedMemory.attach())
+        wait.accept();
+      else
+        sharedMemory.detach();
+    });
+    poll.start(800);
+    if (wait.exec() != QDialog::Accepted)
+      return s_exitDuplicate;
+  }
+#endif
 
   // If we can create 1 byte of SHM we are the only instance
   if (!sharedMemory.create(1)) {
@@ -139,10 +191,6 @@ int main(int argc, char *argv[])
     QMessageBox::information(nullptr, kAppName, msgBody.arg(kAppName));
     return 1;
   }
-
-  if (!checkMacAssistiveDevices()) {
-    return 1;
-  }
 #endif
 
   // --no-reset
@@ -175,6 +223,41 @@ bool checkMacAssistiveDevices()
 
   bool result = AXIsProcessTrustedWithOptions(options);
   CFRelease(options);
-  return result;
+  if (result)
+    return true;
+
+  const bool zh = I18N::currentLanguage().startsWith("zh");
+  QDialog dialog;
+  dialog.setWindowTitle("Deskflow Edges");
+  dialog.setMinimumWidth(440);
+  auto layout = new QVBoxLayout(&dialog);
+  layout->setContentsMargins(24, 20, 24, 20);
+  layout->setSpacing(15);
+  auto title = new QLabel(zh ? "需要辅助功能权限" : "Accessibility permission required", &dialog);
+  auto font = title->font();
+  font.setWeight(QFont::DemiBold);
+  font.setPointSize(17);
+  title->setFont(font);
+  layout->addWidget(title);
+  auto note = new QLabel(
+      zh ? "请在「隐私与安全性 → 辅助功能」中允许 Deskflow Edges 控制键盘和鼠标。授权后会自动继续。"
+         : "Enable Deskflow Edges in Privacy & Security → Accessibility to share your keyboard and mouse. "
+           "Setup continues automatically.", &dialog);
+  note->setWordWrap(true);
+  layout->addWidget(note);
+  auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, &dialog);
+  auto open = buttons->addButton(zh ? "打开系统设置" : "Open System Settings", QDialogButtonBox::ActionRole);
+  QObject::connect(open, &QPushButton::clicked, &dialog, [] {
+    QDesktopServices::openUrl(QUrl("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"));
+  });
+  QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+  layout->addWidget(buttons);
+  QTimer timer;
+  QObject::connect(&timer, &QTimer::timeout, &dialog, [&dialog] {
+    if (AXIsProcessTrusted())
+      dialog.accept();
+  });
+  timer.start(750);
+  return dialog.exec() == QDialog::Accepted && AXIsProcessTrusted();
 }
 #endif

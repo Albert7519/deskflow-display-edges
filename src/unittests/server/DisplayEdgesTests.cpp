@@ -4,7 +4,7 @@
 #include "arch/Arch.h"
 #include "common/Settings.h"
 #include "server/Config.h"
-#include "server/DisplayEdges.h"
+#include "common/DisplayEdges.h"
 
 #include <QTemporaryDir>
 #include <sstream>
@@ -63,6 +63,77 @@ void DisplayEdgesTests::missingAndMirroredDisplays()
   QVERIFY(row);
   QCOMPARE(row->enterLow(0, 1), 0);
   QCOMPARE(row->enterHigh(4, 1), 0);
+}
+
+void DisplayEdgesTests::cornerRouting()
+{
+  QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  Settings::setSettingsFile(dir.filePath("routes.conf"));
+  for (const auto corner : {"NE", "NW", "SE", "SW"}) {
+    const bool right = corner[1] == 'E';
+    const bool top = corner[0] == 'N';
+    const int left = right ? 0 : -900;
+    const int upper = top ? 0 : -200;
+    const Display main{{0, 1600}, {0, 1200}};
+    const Display laptop{{right ? 1600 : -900, right ? 2500 : 0}, {top ? 600 : -200, top ? 1400 : 600}};
+    DisplayEdges g{{main, laptop}};
+    for (int order = 0; order < 2; ++order) {
+      std::reverse(g.displays.begin(), g.displays.end());
+      auto plan = g.plan(corner);
+      QVERIFY(plan && plan->horizontal && plan->vertical);
+      Config links(nullptr);
+      QVERIFY(links.connectCorner(*plan, "Host", "Peer"));
+      using enum Direction;
+      const auto outX = right ? Right : Left;
+      const auto outY = top ? Top : Bottom;
+      const auto backX = right ? Left : Right;
+      const auto backY = top ? Bottom : Top;
+      // Every logical pixel, including both ends of each local seam.
+      for (int y = upper; y < upper + 1400; ++y) {
+        const auto next = links.getNeighbor("Host", outX, (y - upper + .5f) / 1400, nullptr);
+        QCOMPARE(!next.empty(), top ? y < 600 : y >= 600);
+      }
+      for (int x = left; x < left + 2500; ++x) {
+        const auto next = links.getNeighbor("Host", outY, (x - left + .5f) / 2500, nullptr);
+        QCOMPARE(!next.empty(), right ? x >= 1600 : x < 0);
+      }
+      for (int size : {768, 1080, 1440, 2160, 3840}) {
+        for (int i = 0; i < size; ++i) {
+          const float fraction = (i + .5f) / size;
+          float mapped = 0;
+          QCOMPARE(links.getNeighbor("Peer", backX, fraction, &mapped), "Host");
+          int y = upper + int(mapped * 1400);
+          QVERIFY(main.y.contains(y));
+          const auto row = g.row(y);
+          QVERIFY(row);
+          QCOMPARE(right ? row->enterHigh(0, 1) : row->enterLow(0, 1), right ? 1598 : 1);
+          QCOMPARE(links.getNeighbor("Peer", backY, fraction, &mapped), "Host");
+          int x = left + int(mapped * 2500);
+          QVERIFY(laptop.x.contains(x));
+          const auto column = g.column(x);
+          QVERIFY(column);
+          QCOMPARE(top ? column->enterLow(0, 1) : column->enterHigh(0, 1), top ? 601 : 598);
+        }
+      }
+    }
+  }
+}
+
+void DisplayEdgesTests::docking()
+{
+  DisplayEdges g{{{{0, 1920}, {0, 1080}}, {{1920, 3200}, {540, 1340}}}};
+  QVERIFY(!g.plan("unknown"));
+  auto dual = g.plan("NE");
+  QVERIFY(dual && dual->horizontal && dual->vertical);
+  g.displays.pop_back();
+  auto desktop = g.plan("NE");
+  QVERIFY(desktop && desktop->horizontal && !desktop->vertical);
+  g.laptopOnly = true;
+  auto laptop = g.plan("NE");
+  QVERIFY(laptop && !laptop->horizontal && laptop->vertical);
+  g.displays.clear();
+  QVERIFY(!g.plan("NE"));
 }
 
 void DisplayEdgesTests::configuration()

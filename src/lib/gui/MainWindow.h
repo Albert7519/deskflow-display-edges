@@ -23,6 +23,7 @@
 
 #ifdef Q_OS_MACOS
 #include "gui/OSXHelpers.h"
+class EdgePanel;
 #endif
 
 class QAction;
@@ -182,6 +183,9 @@ private:
   QLocalServer *m_guiDupeChecker = nullptr;
   deskflow::gui::ipc::DaemonIpcClient *m_daemonIpcClient = nullptr;
 
+#ifdef Q_OS_MACOS
+  EdgePanel *m_edges = nullptr;
+#endif
   LogDock *m_logDock;
   StatusBar *m_statusBar = nullptr;
 

@@ -9,6 +9,7 @@
 #include "server/Config.h"
 
 #include "base/IEventQueue.h"
+#include "common/DisplayEdges.h"
 #include "common/KeyboardModifier.h"
 #include "deskflow/KeyMap.h"
 #include "deskflow/KeyTypes.h"
@@ -156,6 +157,21 @@ bool Config::connect(
   CellEdge srcEdge(srcSide, Interval(srcStart, srcEnd));
   CellEdge dstEdge(dstName, srcSide, Interval(dstStart, dstEnd));
   return index->second.add(srcEdge, dstEdge);
+}
+
+bool Config::connectCorner(const CornerPlan &plan, const std::string &host, const std::string &peer)
+{
+  if (!m_map.empty() || !addComputer(host) || !addComputer(peer))
+    return false;
+  using enum Direction;
+  auto pair = [&](Direction out, Direction back, Span area, Span part) {
+    const float length = static_cast<float>(area.end - area.begin);
+    const float start = (part.begin - area.begin) / length;
+    const float end = (part.end - area.begin) / length;
+    return connect(host, out, start, end, peer, 0, 1) && connect(peer, back, 0, 1, host, start, end);
+  };
+  return (!plan.horizontal || pair(plan.right ? Right : Left, plan.right ? Left : Right, plan.desktop.y, plan.peer.y)) &&
+         (!plan.vertical || pair(plan.top ? Top : Bottom, plan.top ? Bottom : Top, plan.desktop.x, plan.peer.x));
 }
 
 bool Config::disconnect(const std::string &srcName, Direction srcSide)

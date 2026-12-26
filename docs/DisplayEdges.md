@@ -1,28 +1,38 @@
-# Deskflow Display Edges • macOS server preview
+# Deskflow Edges • macOS preview 0.2
 
-This independent development branch is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
-It addresses one part of [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
-The server can switch at the exposed inner corner of an L-shaped desktop.
-The client uses the existing protocol. This preview has no additional service.
+This private development branch is based on [Deskflow 1.27.0](https://github.com/deskflow/deskflow/tree/v1.27.0).
+It addresses the two-computer corner layout in [issue 6257](https://github.com/deskflow/deskflow/issues/6257).
+The macOS server uses the existing Deskflow protocol. No helper runs alongside the app.
 
-## Example
+## Quick start
 
-The primary display and laptop belong to Host. Peer occupies the empty upper-right corner.
+1. Keep the original Deskflow app. Quit it fully before starting the Edges server. macOS may request Accessibility for the new application.
+2. Pair one client in the normal server grid and verify fingerprints on both machines. Keep TLS enabled. The Edges profile is independent of the stock app.
+3. Select the client's position above the diagram. For the diagram below, select **Top right**. The arrows show both paths to the same client. The seam between the two local screens belongs to macOS.
+4. **Adjust split** previews an offset on a side-by-side setup. Applying it changes the macOS arrangement. Confirm within 15 seconds or the app restores the previous position. You can also use macOS Displays. Choose **Standard grid** to return to ordinary routing.
 
 ```text
-  1600 points      900 points
-┌───────────────┬─────────────┐
-│               │    Peer     │  600
-│    Host       │             │
-│               ├─────────────┤
-│               │   Host      │
-└───────────────┤   laptop    │  800
-                └─────────────┘
+┌────────────────┬─────────────┐
+│                ↔   Client    │
+│   Mac main     ├──────↕──────┤
+│                │ Mac display │
+└────────────────┘             │
+                 └─────────────┘
 ```
 
-1. Pair the machines in Deskflow first. Keep TLS enabled. Save a copy of your working config.
-2. In macOS Displays, arrange the 1600 × 1200 screen at (0,0) and the 900 × 800 laptop at (1600,600). Use logical points.
-3. Replace Host and Peer with the exact computer names already known to the server. Select the following external configuration in Configure Server and restart the server.
+中文速查：在主窗口选择客户端所在的角落。两块本机屏幕继续由 macOS 管理，绿色屏幕表示另一台电脑。选择「调整分界」可预览主屏侧边的分配比例。按「应用」会改变 macOS 的屏幕排列，15 秒内未确认将自动恢复。选择「标准网格」可停用自动布局。退出新版再打开原版即可回退应用。保留过的显示器排列属于系统设置，须另行恢复。
+
+## Routing
+
+The core snapshots Core Graphics bounds in logical points at startup and after screen changes. It derives a vacant rectangle from the selected corner and builds two pairs of links in memory. Both the diagram and the router use the same geometry. The grid and external text files stay intact. Automatic routing takes precedence only for a host with exactly one configured peer.
+
+A rightward crossing uses the rightmost display on the pointer's row. An upward crossing uses the topmost display in its column. Projecting just the crossing axis preserves positions along the shared edge. On return, the server maps the pointer onto the corresponding physical display with an inset. This avoids landing in empty space.
+
+If no corner is available, a single built-in display uses its top or bottom edge. An external display uses its left or right edge. The two paths return when the layout permits. Clients with multiple displays still report a single rectangle. Enclosed holes, disjoint desktops, interleaved clients and arbitrary per-monitor grids are outside this preview. Display percentages refer to logical coordinates, not physical inches.
+
+## Advanced manual links
+
+Use Standard grid with an external config and set `useDisplayEdges = true` in its options. Example for a 1600 × 1200 screen at (0,0) and a 900 × 800 laptop at (1600,600), using previously paired names Host and Peer:
 
 ```ini
 section: links
@@ -38,35 +48,28 @@ section: options
 end
 ```
 
-The right link covers 600 / 1400 of the desktop height. The upper link starts at 1600 / 2500 of the width. Coordinates increase rightward and downward from the bounding box origin. Always configure a return path. For other geometries, recompute percentages using those dimensions. Revert by selecting your saved config and restoring the previous macOS arrangement.
+Manual percentages are static. Recompute after changing geometry. Here the right link covers 600/1400 of the height. The upper link starts at 1600/2500 of the width.
 
-## How it works
+## Local build
 
-The server caches Core Graphics display bounds on configuration and display changes. For a rightward crossing, it locates the rightmost pixel on the current row. For an upward crossing it uses the topmost pixel in the current column. Only the crossing axis is projected onto the existing virtual border. The other coordinate still selects the configured link. On return, the server translates the overshoot back onto the destination monitor with a small inset. The two local displays retain their shared macOS seam.
-
-This option defaults to off. Other server platforms and single-display servers retain standard routing. All remote displays belonging to one client still form one rectangle. Interior holes with a further display on the same scanline, arbitrary interleaving, double-tap timing at recessed edges and per-monitor corner locks are outside this preview. Geometry refreshes on hotplug but the percentage links are static. Review them after changing scale, docking or rotating. Start with switch delay and double tap off.
-
-## Local build on Apple Silicon
-
-Install Apple command line tools first. Run from the repository root.
+Apple Silicon with command line tools and Homebrew, from the repository root:
 
 ```sh
 brew install cmake ninja qtbase qttools qttranslations qtsvg openssl@3
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_INSTALLER=OFF \
-  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+  -DSKIP_BUILD_TESTS=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+cmake --build build -j 6
 mkdir -p build/test-home/Deskflow
-XDG_CONFIG_HOME="$PWD/build/test-home" XDG_STATE_HOME="$PWD/build/test-home" cmake --build build -j 6
+XDG_CONFIG_HOME="$PWD/build/test-home" XDG_STATE_HOME="$PWD/build/test-home" \
+  ctest --test-dir build/src/unittests -E '^OSXKeyStateTests$' --output-on-failure
 tools/package-display-edges.sh build local-preview
 ```
 
-The macOS package uses a local ad-hoc signature. It is intended for local testing. Quit the regular app before opening the preview. Both apps use the same profile by default. macOS may require Accessibility permission for the new binary. Preserve your working app for rollback. Before distribution, review dependency licensing, sign and notarize, and record hardware results.
+Run OSXKeyStateTests separately on a dedicated desktop. It generates real key events. The macOS app uses a local ad-hoc signature. Rebuilding can require renewed permission. Its default profile lives under `~/Library/Application Support/Deskflow Edges`. Never commit private configurations or TLS material. A public binary needs dependency license review and signing/notarization.
 
-## Hardware acceptance checklist
+## Hardware checks before release
 
-- [ ] Host upper-right edge → Peer left edge, then reverse. Check near both ends and the midpoint.
-- [ ] Laptop top → Peer bottom, then reverse. Check that return never drops into empty space.
-- [ ] Cross the shared Host/laptop seam both ways without visiting Peer.
-- [ ] Check drag, clipboard, reconnect, sleep, hotplug and scaling changes.
-- [ ] Retest a rectangular layout with the setting disabled.
-
-Automated geometry and config tests do not establish end-to-end pointer behavior on physical devices.
+- Cross both seams at each end and midpoint, in both directions.
+- Confirm the Mac-to-Mac seam stays local. Check dragging and clipboard transfer.
+- Test unplug, reconnect, wake, rotation, a scale change, and rejection of a split change.
+- Recheck ordinary grid mode, manual external files and more than one peer.

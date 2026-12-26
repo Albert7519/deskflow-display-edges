@@ -16,10 +16,11 @@
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
-#include "server/DisplayEdges.h"
+#include "common/DisplayEdges.h"
 
 #include <climits>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -375,6 +376,10 @@ private:
   // Order suggested by clang
 
   // the Primary Computer Client
+  void refreshDisplayEdges();
+  const ServerConfig &links() const { return m_cornerLinks ? *m_cornerLinks : *m_config; }
+
+  std::unique_ptr<ServerConfig> m_cornerLinks;
   deskflow::server::DisplayEdges m_displayEdges;
   PrimaryClient *m_primaryClient = nullptr;
 

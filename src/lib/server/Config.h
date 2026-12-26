@@ -22,6 +22,7 @@
 namespace deskflow::server {
 class Config;
 class ConfigReadContext;
+struct CornerPlan;
 } // namespace deskflow::server
 
 class IEventQueue;
@@ -357,6 +358,9 @@ public:
   This is for backwards compatible support of ScrollLock locking.
   */
   bool hasLockToComputerAction() const;
+
+  //! Build reciprocal links in an empty routing table, leaving the user's grid intact.
+  bool connectCorner(const CornerPlan &, const std::string &host, const std::string &peer);
 
   //! Enable switching at the exposed silhouette of local displays.
   bool useDisplayEdges() const { return m_useDisplayEdges; }
